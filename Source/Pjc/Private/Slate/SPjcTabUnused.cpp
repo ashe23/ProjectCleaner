@@ -1840,9 +1840,13 @@ void SPjcTabUnused::RebuildHeader() {
 	}
 }
 
-void SPjcTabUnused::MoveColumn(const FName Column, const FName Before) {
+void SPjcTabUnused::MoveColumn(const FName Column, const FName Target) {
+	// takes the place of the target: before it when moved to the left, after it when moved to the right
+	const int32 Index = ColumnOrder.IndexOfByKey(Target);
+	if (Index == INDEX_NONE || Column == Target) return;
+
 	ColumnOrder.Remove(Column);
-	ColumnOrder.Insert(Column, FMath::Max(0, ColumnOrder.IndexOfByKey(Before)));
+	ColumnOrder.Insert(Column, Index);
 	SaveViewState();
 	RebuildHeader();
 }

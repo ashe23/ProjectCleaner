@@ -142,7 +142,7 @@ class SPjcTabUnused final : public SCompoundWidget
 
 	// asset list columns: headers can be dragged onto another to move there, the order is saved per user
 	void RebuildHeader();
-	void MoveColumn(const FName Column, const FName Before);
+	void MoveColumn(const FName Column, const FName Target);
 	void SortByColumn(const FName Column);
 	static TArray<FName> GetDefaultColumns();
 	TSharedPtr<SWidget> OnAssetContextMenu();
