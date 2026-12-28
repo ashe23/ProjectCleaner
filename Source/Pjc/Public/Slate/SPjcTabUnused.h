@@ -150,6 +150,7 @@ class SPjcTabUnused final : public SCompoundWidget
 
 	// actions
 	TArray<FName> GetSelectedPackages() const;
+	void SelectPackages(const TSet<FName>& Packages);
 	void GetFolderUnused(const FString& Path, TArray<FName>& OutPackages) const;
 	void ExcludeSelectedAssets();
 	void ExcludeSelectedClasses();
@@ -218,6 +219,11 @@ class SPjcTabUnused final : public SCompoundWidget
 	FString ListSummary;
 	// Delete group size per package, made when listed
 	TMap<FName, int32> GroupSizes;
+	// The selection in the order of the list, its rows and their size, the last row
+	TArray<FName> SelectedPackages;
+	FAssetRowPtr SelectedOne;
+	int32 SelectedNum = 0;
+	int64 SelectedSize = 0;
 	// Unused assets that go with the selection
 	int32 NumSelectionGroup = 0;
 

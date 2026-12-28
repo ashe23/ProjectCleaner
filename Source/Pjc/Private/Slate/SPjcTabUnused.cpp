@@ -1570,13 +1570,7 @@ void SPjcTabUnused::ApplyAssetFilter() {
 		return bAscending ? Compare < 0 : Compare > 0;
 	});
 
-	const TSharedPtr<SListView<FAssetRowPtr>> View = GetView();
-	View->ClearSelection();
-	for (const auto& Row : ListRows) {
-		if (Selected.Contains(Row->Package)) {
-			View->SetItemSelection(Row, true, ESelectInfo::Direct);
-		}
-	}
+	SelectPackages(Selected);
 	ListView->RequestListRefresh();
 	TileView->RequestListRefresh();
 }
@@ -1972,13 +1966,7 @@ FReply SPjcTabUnused::OnAssetKeyDown(const FGeometry& Geometry, const FKeyEvent&
 }
 
 TArray<FName> SPjcTabUnused::GetSelectedPackages() const {
-	TArray<FName> Packages;
-	for (const auto& Row : ListRows) {
-		if (GetView()->IsItemSelected(Row)) {
-			Packages.AddUnique(Row->Package);
-		}
-	}
-	return Packages;
+	return SelectedPackages;
 }
 
 void SPjcTabUnused::GetFolderUnused(const FString& Path, TArray<FName>& OutPackages) const {
@@ -1992,17 +1980,34 @@ void SPjcTabUnused::GetFolderUnused(const FString& Path, TArray<FName>& OutPacka
 }
 
 void SPjcTabUnused::OnAssetSelectionChanged(FAssetRowPtr Row, ESelectInfo::Type SelectInfo) {
+	// read by the toolbar in every frame: made here once, in the order of the list
+	const TArray<FAssetRowPtr> SelectedItems = GetView()->GetSelectedItems();
+	const TSet<FAssetRowPtr> SelectedRows {SelectedItems};
+	SelectedPackages.Reset();
+	SelectedOne.Reset();
+	SelectedNum = 0;
+	SelectedSize = 0;
+	TSet<FName> Seen;
+	TSet<int32> Indices;
+	for (const auto& Each : ListRows) {
+		if (SelectedRows.Num() == 0) break;
+		if (!SelectedRows.Contains(Each)) continue;
+
+		++SelectedNum;
+		SelectedSize += Each->Size;
+		SelectedOne = Each;
+		Indices.Add(Each->Index);
+		if (Seen.Contains(Each->Package)) continue;
+
+		Seen.Add(Each->Package);
+		SelectedPackages.Add(Each->Package);
+	}
+
 	TArray<FName> Group;
-	const TArray<FName> Packages = GetSelectedPackages();
-	if (Packages.Num() > 0 && Set == EPjcAssetSet::Unused) {
-		FPjcUnusedTree::GetDeleteGroup(UPjcSubsystem::GetScanResult(), Packages, Group);
+	if (SelectedPackages.Num() > 0 && Set == EPjcAssetSet::Unused) {
+		FPjcUnusedTree::GetDeleteGroup(UPjcSubsystem::GetScanResult(), SelectedPackages, Group);
 	}
 	NumSelectionGroup = Group.Num();
-
-	TSet<int32> Indices;
-	for (const auto& Selected : GetView()->GetSelectedItems()) {
-		Indices.Add(Selected->Index);
-	}
 	SizeMap->SetSelected(Indices);
 }
 
@@ -2344,13 +2349,18 @@ void SPjcTabUnused::SetGridView(const bool bGrid) {
 	bGridView = bGrid;
 	SaveViewState();
 	ApplyAssetFilter();
+	SelectPackages(Selected);
+}
+
+void SPjcTabUnused::SelectPackages(const TSet<FName>& Packages) {
+	TArray<FAssetRowPtr> Wanted;
+	for (const auto& Row : ListRows) {
+		if (Packages.Contains(Row->Package)) Wanted.Add(Row);
+	}
+	// at once: the view tells every change of its selection
 	const TSharedPtr<SListView<FAssetRowPtr>> View = GetView();
 	View->ClearSelection();
-	for (const auto& Row : ListRows) {
-		if (Selected.Contains(Row->Package)) {
-			View->SetItemSelection(Row, true, ESelectInfo::Direct);
-		}
-	}
+	if (Wanted.Num() > 0) View->SetItemSelection(Wanted, true, ESelectInfo::Direct);
 }
 
 float SPjcTabUnused::GetTileWidth() const {
@@ -2659,21 +2669,13 @@ FText SPjcTabUnused::GetSelectionText() const {
 		return FText::FromString(TEXT("Select assets to delete, exclude or inspect"));
 	}
 
-	int32 Num = 0;
-	int64 Size = 0;
-	FAssetRowPtr One;
-	for (const auto& Row : ListRows) {
-		if (GetView()->IsItemSelected(Row)) {
-			++Num;
-			Size += Row->Size;
-			One = Row;
-		}
+	const FString Size = PjcFormat::Size(SelectedSize);
+	if (SelectedNum == 1 && SelectedOne.IsValid()) {
+		const FPjcUnusedAssetRow& One = *SelectedOne;
+		const FString Held = One.Holder.IsEmpty() ? FString {} : TEXT(" \u00B7 delete failed: ") + One.Holder;
+		return FText::FromString(FString::Printf(TEXT("%s \u00B7 %s \u00B7 %s%s"), *One.Name, *One.ClassLabel, *Size, *Held));
 	}
-	if (Num == 1 && One.IsValid()) {
-		const FString Held = One->Holder.IsEmpty() ? FString {} : TEXT(" \u00B7 delete failed: ") + One->Holder;
-		return FText::FromString(FString::Printf(TEXT("%s \u00B7 %s \u00B7 %s%s"), *One->Name, *One->ClassLabel, *PjcFormat::Size(Size), *Held));
-	}
-	return FText::FromString(FString::Printf(TEXT("%s selected \u00B7 %s"), *PjcFormat::Count(Num), *PjcFormat::Size(Size)));
+	return FText::FromString(FString::Printf(TEXT("%s selected \u00B7 %s"), *PjcFormat::Count(SelectedNum), *Size));
 }
 
 FText SPjcTabUnused::GetSelectionGroupText() const {
@@ -2915,20 +2917,16 @@ void SPjcTabUnused::SelectAssets(const TArray<FName>& Packages) {
 	if (!View.IsValid()) return;
 
 	const TSet<FName> Wanted {Scanned};
-	View->ClearSelection();
-	FAssetRowPtr First;
-	for (const FAssetRowPtr& Row : ListRows) {
-		if (!Wanted.Contains(Row->Package)) continue;
-
-		View->SetItemSelection(Row, true, ESelectInfo::Direct);
-		if (!First.IsValid()) First = Row;
-	}
-	if (First.IsValid()) View->RequestScrollIntoView(First);
+	SelectPackages(Wanted);
+	const FAssetRowPtr* First = ListRows.FindByPredicate([&Wanted](const FAssetRowPtr& Row) {
+		return Wanted.Contains(Row->Package);
+	});
+	if (First) View->RequestScrollIntoView(*First);
 }
 
 bool SPjcTabUnused::HasSelectedMarks() const {
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
-	return GetSelectedPackages().ContainsByPredicate([&Result](const FName Package) {
+	return SelectedPackages.ContainsByPredicate([&Result](const FName Package) {
 		return Result.MarkedUnusedRoots.Contains(Package);
 	});
 }
