@@ -466,7 +466,7 @@ void SPjcTabInspector::SetFocus(const FName Package, const bool bRecord) {
 	OpenList = EOpenList::None;
 	WhatIfUser = INDEX_NONE;
 	Keepers.Reset();
-	TreeSearch.Reset();
+	ClearTreeSearch();
 	ClassChips.Reset();
 	Expanded.Reset();
 	bAutoExpand = true;
@@ -514,9 +514,14 @@ void SPjcTabInspector::ShowUses(const bool bInUses) {
 	if (bUses == bInUses) return;
 
 	bUses = bInUses;
-	TreeSearch.Reset();
+	ClearTreeSearch();
 	ClassChips.Reset();
 	RebuildAll();
+}
+
+void SPjcTabInspector::ClearTreeSearch() {
+	TreeSearch.Reset();
+	if (TreeSearchBox.IsValid()) TreeSearchBox->SetText(FText::GetEmpty());
 }
 
 // finder
@@ -1061,7 +1066,10 @@ TSharedRef<SWidget> SPjcTabInspector::MakeMain() {
 						.Style(&PjcShim::GetSearchBoxStyle())
 						.HintText(FText::FromString(TEXT("Search all levels by name or property")))
 						.OnTextChanged_Lambda([this](const FText& Text) {
-							TreeSearch = Text.ToString().TrimStartAndEnd();
+							const FString Search = Text.ToString().TrimStartAndEnd();
+							if (Search.Equals(TreeSearch)) return;
+
+							TreeSearch = Search;
 							RebuildTree();
 						})
 					]

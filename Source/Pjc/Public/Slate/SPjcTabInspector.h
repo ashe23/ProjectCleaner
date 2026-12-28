@@ -156,6 +156,7 @@ class SPjcTabInspector final : public SCompoundWidget
 	};
 
 	void OnScanFinished();
+	void ClearTreeSearch();
 	void SetFocus(const FName Package, const bool bRecord);
 	void Back();
 	void Forward();
