@@ -4147,6 +4147,33 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 	TMap<FName, FString> Blocked;
 	GetRevisionControlBlocks(ReferencerNames.Array(), Blocked, true);
 
+	// an asset that also uses a broken redirector stays as it is: a save would empty that reference for good
+	TMap<FName, bool> BrokenByPackage;
+	const auto IsBrokenRedirector = [&](const FName Package) {
+		if (const bool* Known = BrokenByPackage.Find(Package)) return *Known;
+
+		bool bBroken = false;
+		TArray<FAssetData> Assets;
+		if (!RedirectorPackageNames.Contains(Package)) AssetRegistry.GetAssetsByPackageName(Package, Assets);
+		for (const FAssetData& Asset : Assets) {
+			if (!Asset.IsRedirector()) continue;
+
+			const UObjectRedirector* Object = Cast<UObjectRedirector>(Asset.GetAsset());
+			bBroken |= Object && !GetFinalDestination(Object);
+		}
+		BrokenByPackage.Add(Package, bBroken);
+		return bBroken;
+	};
+	for (const FName& ReferencerName : ReferencerNames) {
+		if (Blocked.Contains(ReferencerName)) continue;
+
+		TArray<FName> Dependencies;
+		AssetRegistry.GetDependencies(ReferencerName, Dependencies);
+		if (const FName* Broken = Dependencies.FindByPredicate(IsBrokenRedirector)) {
+			Result.NotResaved.Add(ReferencerName, TEXT("also uses the broken redirector ") + FPackageName::GetShortName(*Broken));
+		}
+	}
+
 	// loading referencers resolves redirectors (loaded redirectors also fix soft references on save)
 	SlowTask.EnterProgressFrame(1.0f, FText::FromString(TEXT("Resaving the assets that use them")));
 	TArray<UPackage*> PackagesToSave;
@@ -4159,6 +4186,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 			Result.NotResaved.Add(ReferencerName, *Why);
 			continue;
 		}
+		if (Result.NotResaved.Contains(ReferencerName)) continue;
 
 		FString Filename;
 		if (!PjcShim::DoesPackageExist(ReferencerName.ToString(), &Filename)) continue;
@@ -4239,12 +4267,14 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		TArray<FString> NotResaved;
 		bool bReadOnly = false;
 		bool bRevisionControl = false;
+		bool bBroken = false;
 		for (const FName& Referencer : Referencers) {
 			const FString* Why = Result.NotResaved.Find(Referencer);
 			if (!Why) continue;
 
 			NotResaved.Add(FString::Printf(TEXT("%s (%s)"), *FPackageName::GetShortName(Referencer), **Why));
 			bReadOnly |= Why->Contains(TEXT("read-only"));
+			bBroken |= Why->Contains(TEXT("broken redirector"));
 			bRevisionControl |= Blocked.Contains(Referencer);
 		}
 		if (User && !GetFinalDestination(RedirectorObject) && !Options.bClearBroken) {
@@ -4254,7 +4284,9 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		else if (NotResaved.Num() > 0) {
 			const FString Why = TEXT("Not resaved: ") + FString::Join(NotResaved, TEXT(", "));
 			const TCHAR* Hint = bRevisionControl ? TEXT("Sync to latest or wait until it is checked in, then fix again")
-												 : (bReadOnly ? TEXT("Check it out, then fix again") : TEXT("See the Output Log"));
+				: bReadOnly						 ? TEXT("Check it out, then fix again")
+				: bBroken						 ? TEXT("Repair the broken redirector, then fix again")
+												 : TEXT("See the Output Log");
 			Keep(PackageName, Why, Hint);
 			if (bRevisionControl) Result.KeptRevisionControl.Add(PackageName);
 		}
