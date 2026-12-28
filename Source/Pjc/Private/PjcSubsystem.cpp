@@ -64,6 +64,7 @@
 #include "AssetToolsModule.h"
 #include "ContentBrowserModule.h"
 #include "PropertyEditorModule.h"
+#include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 
 namespace
@@ -145,6 +146,19 @@ namespace
 			}
 		}
 		return Quote != 0;
+	}
+
+	// Whether revision control can answer now. Without a window the engine connects only at the first command and says "not
+	// available" until then: connect first, or files that someone else has checked out look free
+	bool PjcRevisionControlReady() {
+		ISourceControlModule& Module = ISourceControlModule::Get();
+		if (!Module.IsEnabled()) return false;
+
+		ISourceControlProvider& Provider = Module.GetProvider();
+		if (!Provider.IsAvailable() && (IsRunningCommandlet() || FApp::IsUnattended())) {
+			Provider.Login();
+		}
+		return Provider.IsAvailable();
 	}
 
 	// Cancel in the Scan window: long steps stop in their loop, the scan then ends and the last result stays
@@ -3318,7 +3332,7 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FSt
 	TArray<FString> ToRevert;
 	TArray<FString> ToRevertThenDisk;
 	ISourceControlModule& RevisionControl = ISourceControlModule::Get();
-	if (Files.Num() > 0 && RevisionControl.IsEnabled() && RevisionControl.GetProvider().IsAvailable()) {
+	if (Files.Num() > 0 && PjcRevisionControlReady()) {
 		TMap<FString, FString> FileByFull;
 		TArray<FString> Full;
 		for (const auto& File : Files) {
@@ -3891,10 +3905,9 @@ UClass* UPjcSubsystem::GetRedirectorTargetClass(const FAssetData& Redirector) {
 
 void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap<FName, FString>& OutBlocked, const bool bForSave) {
 	OutBlocked.Reset();
-	if (Packages.Num() == 0 || !ISourceControlModule::Get().IsEnabled()) return;
+	if (Packages.Num() == 0 || !PjcRevisionControlReady()) return;
 
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
-	if (!Provider.IsAvailable()) return;
 
 	TArray<FString> Files;
 	TMap<FString, FName> PackageByFile;
