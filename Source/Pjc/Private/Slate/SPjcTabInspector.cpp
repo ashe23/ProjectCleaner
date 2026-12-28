@@ -2173,7 +2173,12 @@ void SPjcTabInspector::RebuildTree() {
 			bAutoExpand = false;
 			AutoExpand();
 		}
-		RestoreExpansion(TreeItems);
+		if (IsTreeSearch()) {
+			ExpandSearch();
+		}
+		else {
+			RestoreExpansion(TreeItems);
+		}
 	}
 	UpdateNeedRead();
 }
@@ -2502,6 +2507,26 @@ bool SPjcTabInspector::ShouldExpand(const FItemPtr& Item) const {
 	}
 	if (Item->bRoute || Item->Kind == FPjcInspectorItem::EKind::Category) return !Closed.Contains(Item->Key);
 	return Expanded.Contains(Item->Key);
+}
+
+void SPjcTabInspector::ExpandSearch() {
+	// level by level. Many ways can lead to the same asset: only its first row opens, and the tree stays short
+	constexpr int32 MaxRows = 500;
+	int32 NumRows = TreeItems.Num();
+	TSet<int32> Opened;
+	TArray<FItemPtr> Queue = TreeItems;
+	for (int32 Head = 0; Head < Queue.Num() && NumRows < MaxRows; ++Head) {
+		const FItemPtr Item = Queue[Head];
+		if (Opened.Contains(Item->Node) || !ShouldExpand(Item)) continue;
+
+		Opened.Add(Item->Node);
+		BuildChildren(Item);
+		if (Item->Children.Num() == 0) continue;
+
+		TreeView->SetItemExpansion(Item, true);
+		NumRows += Item->Children.Num();
+		Queue.Append(Item->Children);
+	}
 }
 
 void SPjcTabInspector::RestoreExpansion(const TArray<FItemPtr>& Items) {

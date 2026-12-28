@@ -199,6 +199,8 @@ class SPjcTabInspector final : public SCompoundWidget
 	void SortLinks(TArray<FPjcModelLink>& Links) const;
 	bool ShouldExpand(const FItemPtr& Item) const;
 	void RestoreExpansion(const TArray<FItemPtr>& Items);
+	// Opens the branches that lead to the matches
+	void ExpandSearch();
 	void AutoExpand();
 	void OnExpansionChanged(FItemPtr Item, bool bExpanded);
 	TSharedRef<ITableRow> OnGenerateTreeRow(FItemPtr Item, const TSharedRef<STableViewBase>& Table);
