@@ -106,10 +106,10 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
 
 	// clang-format off
-	const TCHAR* UsedTip = TEXT("The game or the editor uses them. The rows below show why.");
-	const TCHAR* ReviewTip = TEXT("Scan is not sure about them. Examples are unused assets that a cook includes, and GameplayCue notifies ")
-		TEXT("that nothing fires. Clean project keeps them and the unused assets they use.");
-	const TCHAR* UnusedTip = TEXT("Nothing uses them. Clean project deletes them.");
+	const TCHAR* UsedTip = TEXT("Used by the game or the editor. Reasons are listed below.");
+	const TCHAR* ReviewTip = TEXT("Possibly used. For example, unused assets packaged by last cook, or GameplayCue notifies that are never ")
+		TEXT("triggered. Clean project keeps them and the unused assets they use.");
+	const TCHAR* UnusedTip = TEXT("Not used. Clean project deletes them.");
 	// clang-format on
 	const FString ClickTip = TEXT("Click to list them on the right");
 
@@ -311,14 +311,14 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeIssues() {
 	const FString ExternalTip = TEXT("Files in content folders that the engine does not use") + ExternalExample + TEXT(".") + ExternalKept;
 	const FString ExternalWhat = TEXT("to review \u00B7 ") + KeptText + TEXT(" kept");
 	// clang-format off
-	const TCHAR* RedirectorsTip = TEXT("Renamed or moved assets leave them. ")
-		TEXT("Scan follows them. Fix resaves the assets that still use the old path.");
+	const TCHAR* RedirectorsTip = TEXT("Left after assets are renamed or moved. ")
+		TEXT("Fix resaves assets that use the old path and deletes the redirectors.");
 	const TCHAR* CorruptedTip = TEXT("Asset files the engine cannot read.");
 	const TCHAR* EmptyTip = TEXT("Folders without assets or files.");
 	const TCHAR* DeleteFailedTip = TEXT("Unused assets that the last cleanup could not delete. ")
-		TEXT("A live object, a saved asset or revision control keeps them.");
+		TEXT("They are in use, referenced by another asset or blocked by revision control.");
 	const auto ToIndex = [](const EPjcIssueCategory Value) { return static_cast<int32>(Value); };
-	const TCHAR* ReviewTip = TEXT("Scan is not sure about these assets. Clean project keeps them until you delete or exclude them.");
+	const TCHAR* ReviewTip = TEXT("Possibly used assets. Clean project keeps them until you delete or exclude them.");
 	const TArray<FIssue> Issues {
 		{TEXT("Assets to review"), Overview.Review.Num, TEXT("to decide"), ReviewTip, ToIndex(EPjcIssueCategory::Review)},
 		{TEXT("Redirectors"), Result.Redirectors.Num(), TEXT("to fix"), RedirectorsTip, ToIndex(EPjcIssueCategory::Redirectors)},
@@ -586,7 +586,7 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 		ReasonLines.Add(FString::Printf(TEXT("%s: %s"), *Name, *PjcFormat::Count(Row.Total.Num)));
 	}
 	const FString NotCooked = TEXT("Used in the editor, or only by content that is not cooked. ");
-	const FString LeftOut = TEXT("For example, editor-only references, and maps and tools that the cook leaves out. Not a cleanup list.");
+	const FString LeftOut = TEXT("For example, editor-only references, or maps and tools that are not cooked.");
 	const TSharedRef<SToolTip> KeepToolTip
 		= PjcWidgets::MakeToolTip(TEXT("Used, not shipped"), NotCooked + LeftOut, FString::Join(ReasonLines, TEXT("\n")));
 	const FString KeepNum = PjcFormat::Count(Ship.UsedNotShipped.Num);
@@ -598,18 +598,18 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
 	if (UPjcSubsystem::GetScanResult().CookCheck.PlatformsCookAll.Contains(Cook.Platform)) {
 		// clang-format off
-		const TCHAR* CookAllTip = TEXT("This cook includes almost all project assets, also unused ones. It does not show which assets the ")
-			TEXT("game needs, so the cook check is skipped.");
-		const TCHAR* CookAllHowTo = TEXT("To check: open Project Settings > Packaging. Add your game maps to List of maps to include in a ")
-			TEXT("packaged build. Turn off Cook everything in the project content directory. Cook again. Without a map list, every map ")
-			TEXT("is cooked, and template maps (Starter Content) use almost all assets.");
+		const TCHAR* CookAllTip = TEXT("This cook includes almost all project assets, also unused ones. It cannot show which assets ")
+			TEXT("the game needs.");
+		const TCHAR* CookAllHowTo = TEXT("Open Project Settings > Packaging. Add your game maps to List of maps to include in a ")
+			TEXT("packaged build. Turn off Cook everything in the project content directory. Cook again. Without a map list, all maps ")
+			TEXT("are cooked, including template maps (Starter Content).");
 		// clang-format on
 		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(TEXT("Unused, shipped: not checked"), CookAllTip, CookAllHowTo);
 		AddRow(MakeRow(WarnColor, TEXT("Unused, shipped"), TEXT("\u2013"), Muted, TEXT("not checked"), FString {}, Tip, {}, false, 0.0f));
 	}
 	else if (Ship.UnusedShipped.Num > 0) {
-		const TCHAR* CheckTip = TEXT("This cook includes them, but the scan finds nothing that uses them. The game can load them in a way ")
-			TEXT("the scan does not see. Clean project keeps them until you review them.");
+		const TCHAR* CheckTip = TEXT("Packaged by this cook, but no references were found. The game may load them at runtime. ")
+			TEXT("Clean project keeps them until you review them.");
 		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(TEXT("Unused, shipped"), CheckTip, TEXT("Click to open them in Issues"));
 		const FString CheckNum = TEXT("\u26A0 ") + PjcFormat::Count(Ship.UnusedShipped.Num);
 		const FSlateColor CheckColor {PjcWidgets::GetColor("ProjectCleaner.Color.Review")};
@@ -625,11 +625,9 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 	else {
 		const int32 NumNotChecked = UPjcSubsystem::GetScanResult().CookCheck.NumNotChecked;
 		const FString NotCheckedCount = PjcFormat::Count(NumNotChecked);
-		const TCHAR* AgreeText = TEXT("This cook includes no unused assets. Nothing it cooked needs them. A cook of only some maps ")
-			TEXT("leaves out more assets. The check covers only what that cook includes.");
-		const FString NotCheckedTip = NotCheckedCount
-			+ TEXT(" unused assets were saved after the cook, or source control put them back with a new file date. ")
-			+ TEXT("The cook check skips them. Cook the project again to check them.");
+		const TCHAR* AgreeText = TEXT("No unused assets in this cook. ") TEXT("Only content of this cook is checked.");
+		const FString NotCheckedTip = NotCheckedCount + TEXT(" unused assets have a newer file date than this cook, so they are not checked. ")
+			+ TEXT("Cook the project again to check them.");
 		const FString Agree = NumNotChecked > 0 ? NotCheckedCount + TEXT(" unused changed since the cook") : TEXT("Scan and cook agree");
 		// clang-format off
 		AddRow(
@@ -847,7 +845,7 @@ void SPjcOverviewPanel::GetReasonInfo(const EPjcUsageReason Reason, FString& Out
 	switch (Reason) {
 		case EPjcUsageReason::None :
 			OutName = TEXT("Nothing uses it");
-			OutToolTip = TEXT("Nothing uses them. Clean project deletes them.");
+			OutToolTip = TEXT("Not used. Clean project deletes them.");
 			Color = "ProjectCleaner.Color.Red";
 			break;
 		case EPjcUsageReason::Primary :
@@ -862,8 +860,8 @@ void SPjcOverviewPanel::GetReasonInfo(const EPjcUsageReason Reason, FString& Out
 			break;
 		case EPjcUsageReason::EngineReferenced :
 			OutName = TEXT("Used by engine or plugins");
-			OutToolTip = TEXT("Something outside the scan references them. For example, engine content, a plugin or Developers folder ")
-				TEXT("that the scan skips, or an actor file of a level outside the scan. Scan cannot read these and keeps the assets.");
+			OutToolTip = TEXT("Referenced from outside the scan. For example, by engine content, a plugin or Developers folder ")
+				TEXT("that is not scanned, or an actor file of a level outside the scan.");
 			Color = "ProjectCleaner.Color.Reason.Outside";
 			break;
 		case EPjcUsageReason::Indirect :
@@ -928,7 +926,7 @@ void SPjcOverviewPanel::GetReasonInfo(const EPjcUsageReason Reason, FString& Out
 			break;
 		default :
 			OutName = TEXT("Other");
-			OutToolTip = TEXT("Used for a reason the rows above do not name.");
+			OutToolTip = TEXT("Used for other reasons.");
 			break;
 	}
 	OutColor = PjcWidgets::GetColor(Color);

@@ -190,8 +190,8 @@ void SPjcScanWindow::Construct(const FArguments& InArgs) {
 							SNew(STextBlock)
 							.Text_Lambda([this]() {
 								const FString Scanned = PjcFormat::Count(UPjcSubsystem::GetScanResult().Assets.Num()) + TEXT(" assets scanned");
-								const FString Done = bScanned ? Scanned : FString {TEXT("Last scan result stays")};
-								return FText::FromString(bFinished ? Done : FString {TEXT("If you cancel, last scan result stays")});
+								const FString Done = bScanned ? Scanned : FString {TEXT("Results of last scan are kept")};
+								return FText::FromString(bFinished ? Done : FString {TEXT("If you cancel, results of last scan are kept")});
 							})
 							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 						]
@@ -260,10 +260,10 @@ TSharedRef<SWidget> SPjcScanWindow::MakeStats(const bool bDone) {
 			NumReview += Pair.Value == EPjcAssetStatus::Review ? 1 : 0;
 		}
 		const TArray<PjcWidgets::FStat> Done {
-		  Stat(PjcFormat::Count(Result.Assets.Num()), TEXT("Assets"), TEXT("Assets the scan read")),
-		  Stat(Time, TEXT("Time"), TEXT("How long the scan took")),
+		  Stat(PjcFormat::Count(Result.Assets.Num()), TEXT("Assets"), TEXT("Number of scanned assets")),
+		  Stat(Time, TEXT("Time"), TEXT("Scan duration")),
 		  Stat(PjcFormat::Count(Result.Unused.Num()), TEXT("Unused"), TEXT("No used asset references them")),
-		  Stat(PjcFormat::Count(NumReview), TEXT("To review"), TEXT("The scan is not sure about them. Issues lists them")),
+		  Stat(PjcFormat::Count(NumReview), TEXT("To review"), TEXT("Possibly used. Listed in Issues")),
 		};
 		return PjcWidgets::MakeStats(Done, 1.25f);
 	}
@@ -278,10 +278,10 @@ TSharedRef<SWidget> SPjcScanWindow::MakeStats(const bool bDone) {
 		return Progress.NumAssets >= 0 ? PjcFormat::Count(Progress.NumAssets) : FString {TEXT("\u2013")};
 	}));
 	const TArray<PjcWidgets::FStat> Running {
-	  Stat(Percent, TEXT("Progress"), TEXT("Share of the scan that is done")),
-	  Stat(Time, TEXT("Time"), TEXT("Time since the scan started")),
-	  Stat(Step, TEXT("Step"), TEXT("The step that runs now")),
-	  Stat(Assets, TEXT("Assets"), TEXT("Assets the scan reads, known after the Assets step")),
+	  Stat(Percent, TEXT("Progress"), TEXT("Scan progress")),
+	  Stat(Time, TEXT("Time"), TEXT("Elapsed time")),
+	  Stat(Step, TEXT("Step"), TEXT("Current step")),
+	  Stat(Assets, TEXT("Assets"), TEXT("Number of assets to scan")),
 	};
 	return PjcWidgets::MakeStats(Running, 1.25f);
 }

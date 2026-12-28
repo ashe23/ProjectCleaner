@@ -210,13 +210,13 @@ bool SPjcScanBar::NeedsRescan() {
 
 void SPjcScanBar::ScanProject(const bool bByUser) {
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) {
-		const TCHAR* Discovering = TEXT("Scan waits for Asset Registry: it is still discovering assets. Scan again when it has finished");
+		const TCHAR* Discovering = TEXT("Asset Registry is still loading. Scan again when it has finished");
 		UPjcSubsystem::ShowNotificationWithOutputLog(Discovering, SNotificationItem::CS_Fail, 5.0f);
 		return;
 	}
 
 	if (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
-		const TCHAR* Unsaved = TEXT("Scan needs all assets saved. It reads them from disk.");
+		const TCHAR* Unsaved = TEXT("Save all assets before you scan.");
 		UPjcSubsystem::ShowNotificationWithOutputLog(Unsaved, SNotificationItem::CS_Fail, 5.0f);
 		return;
 	}
@@ -244,21 +244,21 @@ void SPjcScanBar::CleanProject() {
 	// the Clean window is modal and stops the engine tick that removes closed editor tabs: close them here, open the
 	// window on the next tick
 	if (!UPjcSubsystem::CloseAssetEditors()) {
-		const TCHAR* Open = TEXT("Clean needs the asset editors closed. Close them, then clean again");
+		const TCHAR* Open = TEXT("Close all asset editors, then clean again");
 		UPjcSubsystem::ShowNotificationWithOutputLog(Open, SNotificationItem::CS_Fail, 5.0f);
 		return;
 	}
 	GEditor->GetTimerManager()->SetTimerForNextTick([]() {
 		// an editor can ask about its changes after the close call
 		if (!UPjcSubsystem::CloseAssetEditors()) {
-			const TCHAR* Open = TEXT("Clean needs the asset editors closed. Close them, then clean again");
+			const TCHAR* Open = TEXT("Close all asset editors, then clean again");
 			UPjcSubsystem::ShowNotificationWithOutputLog(Open, SNotificationItem::CS_Fail, 5.0f);
 			return;
 		}
 		// closing an editor can change its asset (a compile, an applied edit): then Clean waits for a save and a scan
 		if (UPjcSubsystem::HasUnsavedAssets()) {
 			UE_LOG(LogProjectCleaner, Warning, TEXT("Clean project: closing the asset editors changed assets, save them and scan again"));
-			PjcActions::ShowWarning(TEXT("Closing the asset editors changed assets. Save them, then scan again"));
+			PjcActions::ShowWarning(TEXT("Some assets changed when their editors closed. Save them and scan again"));
 			return;
 		}
 		SPjcCleanWindow::Open();
@@ -298,13 +298,13 @@ FReply SPjcScanBar::OnCleanClicked() const {
 FText SPjcScanBar::GetStatusText() const {
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 	if (FPjcScanDraft::IsChanged()) {
-		return FText::FromString(TEXT("Settings changed \u00B7 results are from last scan"));
+		return FText::FromString(TEXT("Settings changed \u00B7 results are outdated"));
 	}
 	if (!Result.IsValid()) {
 		return FText::FromString(TEXT("Not scanned yet"));
 	}
 	if (UPjcSubsystem::GetChangesSinceScan().Num() > 0) {
-		return FText::FromString(TEXT("Project changed \u00B7 results are from last scan"));
+		return FText::FromString(TEXT("Project changed \u00B7 results are outdated"));
 	}
 
 	const FTimespan Age = FDateTime::UtcNow() - Result.Time;
@@ -355,7 +355,7 @@ FText SPjcScanBar::GetCleanToolTip() const {
 		return FText::FromString(TEXT("Scan first"));
 	}
 	if (NeedsRescan()) {
-		return FText::FromString(TEXT("Rescan first. Results are from before the change"));
+		return FText::FromString(TEXT("Scan results are outdated. Scan again"));
 	}
 	if (UPjcSubsystem::HasUnsavedAssets()) {
 		return FText::FromString(TEXT("Unsaved assets. Save all, then scan again"));

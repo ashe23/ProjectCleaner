@@ -163,15 +163,15 @@ void SPjcScanSettings::Rebuild() {
 				TEXT("Ignored plugins"),
 				&FPjcScanDraft::IgnoredPlugins,
 				TEXT("Plugin name\u2026"),
-				TEXT("Scan skips these plugins. Nothing in them shows as unused."),
+				TEXT("These plugins are not scanned."),
 				14.0f
 			)
 		];
 		// clang-format on
 	}
 
-	const TCHAR* DevelopersText = TEXT("Content/Developers holds test assets of each developer. When off, scan skips it like an ignored ")
-		TEXT("plugin. Nothing in it is listed or deleted, and assets it uses count as used.");
+	const TCHAR* DevelopersText = TEXT("Scans Content/Developers, the test folders of each developer. When off, their assets are not listed ")
+		TEXT("or deleted, and assets they use count as used.");
 	if (NumDeveloperFolders == 0) {
 		// clang-format off
 		Scope->AddSlot().AutoHeight()
@@ -287,7 +287,7 @@ void SPjcScanSettings::Rebuild() {
 			TEXT("Primary Asset Labels with Label Assets In My Directory count the assets in their folder as used when ")
 				TEXT("the label's cook rule packages them. The rule must be Always Cook or a Development Always rule, ")
 				TEXT("on a label type that is not editor only. Other labels only sort assets into chunks. ")
-				TEXT("Their assets count as used only if something references them."),
+				TEXT("Their assets count as used only when referenced."),
 			LabelUnused
 		)
 	];
@@ -393,7 +393,7 @@ TSharedRef<SWidget> SPjcScanSettings::MakeHeader() {
 		[
 			SNew(SHyperlink)
 			.Text(FText::FromString(TEXT("Undo")))
-			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Goes back to settings of last scan"))))
+			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Restores settings of last scan"))))
 			.Visibility_Lambda([]() { return FPjcScanDraft::IsChanged() ? EVisibility::Visible : EVisibility::Collapsed; })
 			.OnNavigate_Lambda(Edit([]() { FPjcScanDraft::Revert(); }))
 		]
@@ -608,7 +608,7 @@ void SPjcScanSettings::ConfirmReset() {
 	List(TEXT("Excluded folders"), Now.ExcludedFolders);
 	List(TEXT("Excluded classes"), Now.ExcludedClasses);
 	List(TEXT("Excluded assets"), Now.ExcludedAssets);
-	Part.Note = TEXT("Project Cleaner saves settings to DefaultEditor.ini and scans the project at once.");
+	Part.Note = TEXT("Settings are saved to DefaultEditor.ini and the project is scanned again.");
 	if (!SPjcDialog::Show(TEXT("Reset scan settings to defaults"), {Part}, TEXT("Reset and scan"))) return;
 
 	FPjcScanDraft::Get() = Defaults;
@@ -749,7 +749,7 @@ TSharedRef<SWidget> SPjcScanSettings::MakeListRows(
 	// a list of two or more can be emptied at once: the reset icon next to Add (Undo brings it back)
 	TSharedPtr<SWidget> Clear;
 	if (Items.Num() >= 2) {
-		const FString ClearTip = FString::Printf(TEXT("Clears all %s entries of %s. Undo brings them back."), *PjcFormat::Count(Items.Num()), *Label);
+		const FString ClearTip = FString::Printf(TEXT("Clears all %s entries of %s. You can undo it."), *PjcFormat::Count(Items.Num()), *Label);
 		// clang-format off
 		Clear = SNew(SButton)
 #if ENGINE_MAJOR_VERSION < 5
