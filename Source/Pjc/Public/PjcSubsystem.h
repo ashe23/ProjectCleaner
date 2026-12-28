@@ -144,6 +144,9 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// make an asset used (an actor placed in an unsaved level)
 	static bool HasUnsavedAssets();
 
+	// Asks to save the unsaved assets. False when some are still unsaved: the window was cancelled, or an asset left out
+	static bool SaveUnsavedAssets();
+
 	// Lets the asset registry read the files saved since the last call. It does it some frames after a save by itself, a
 	// scan before that misses the new references
 	static void ReadSavedFiles();

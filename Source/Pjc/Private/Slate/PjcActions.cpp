@@ -84,7 +84,7 @@ namespace PjcActions
 			return true;
 		}
 
-		if (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
+		if (!UPjcSubsystem::SaveUnsavedAssets()) {
 			const TCHAR* Unsaved = TEXT("Save all assets before you delete. Nothing was deleted.");
 			UPjcSubsystem::ShowNotificationWithOutputLog(Unsaved, SNotificationItem::CS_Fail, 5.0f);
 			return false;

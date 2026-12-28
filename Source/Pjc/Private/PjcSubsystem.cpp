@@ -3010,7 +3010,7 @@ bool UPjcSubsystem::PrepareDelete() {
 
 	// unsaved edits could reference assets that look unused on disk. Commandlets have no user edits, packages there
 	// only get dirty when loading updates them (e.g. Niagara systems after redirector fixup) and nobody can answer a prompt
-	if (!IsRunningCommandlet() && !FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
+	if (!IsRunningCommandlet() && !SaveUnsavedAssets()) {
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while the project has unsaved assets."));
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Save them and try again. See the Output Log for details"));
 		return false;
@@ -3018,6 +3018,14 @@ bool UPjcSubsystem::PrepareDelete() {
 
 	ReadSavedFiles();
 	return true;
+}
+
+bool UPjcSubsystem::SaveUnsavedAssets() {
+	if (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) return false;
+
+	// the save window closes without an error when the user leaves an asset unchecked or saves nothing
+	UnsavedFrame = MAX_uint64;
+	return !HasUnsavedAssets();
 }
 
 bool UPjcSubsystem::DeleteAssets(
