@@ -2016,7 +2016,8 @@ void SPjcTabUnused::OnAssetSelectionChanged(FAssetRowPtr Row, ESelectInfo::Type 
 }
 
 TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
-	const TSharedRef<TSharedPtr<SMenuAnchor>> ExcludeMenu = MakeShared<TSharedPtr<SMenuAnchor>>();
+	// weak: the button in the anchor holds it
+	const TSharedRef<TWeakPtr<SMenuAnchor>> ExcludeMenu = MakeShared<TWeakPtr<SMenuAnchor>>();
 	const auto HasSelection = [this]() {
 		return ListView.IsValid() && GetView()->GetNumItemsSelected() > 0;
 	};
@@ -2135,7 +2136,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Excludes the selection, its folder or its class. Clean project never deletes them"))))
 						.IsEnabled_Lambda(HasSelection)
 						.OnClicked_Lambda([ExcludeMenu]() {
-							if (ExcludeMenu->IsValid()) (*ExcludeMenu)->SetIsOpen(!(*ExcludeMenu)->IsOpen());
+							if (const TSharedPtr<SMenuAnchor> Anchor = ExcludeMenu->Pin()) Anchor->SetIsOpen(!Anchor->IsOpen());
 							return FReply::Handled();
 						})
 						[

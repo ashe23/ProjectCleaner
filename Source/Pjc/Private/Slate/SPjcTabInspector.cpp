@@ -1373,7 +1373,8 @@ TSharedRef<SWidget> SPjcTabInspector::MakeToolbar() {
 	const bool bDeletable = bScanned && (!Result.IsUsed(Focus) || Result.GetStatus(Focus) == EPjcAssetStatus::Review);
 	const FAssetData Asset = FocusNode != INDEX_NONE ? Model.Assets[FocusNode] : FAssetData {};
 	const FSlateBrush* ClassIcon = PjcWidgets::GetAssetType(Asset).Icon;
-	const TSharedRef<TSharedPtr<SMenuAnchor>> ExcludeMenu = MakeShared<TSharedPtr<SMenuAnchor>>();
+	// weak: the button in the anchor holds it
+	const TSharedRef<TWeakPtr<SMenuAnchor>> ExcludeMenu = MakeShared<TWeakPtr<SMenuAnchor>>();
 
 	// clang-format off
 	return SNew(SHorizontalBox)
@@ -1392,7 +1393,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeToolbar() {
 			[
 				PjcInspectorToolButton("ProjectCleaner.Menu.Exclude", TEXT("Exclude"), TEXT("Counts it as used. Saved to project settings"), false,
 					[bScanned]() { return bScanned; },
-					[ExcludeMenu]() { if (ExcludeMenu->IsValid()) (*ExcludeMenu)->SetIsOpen(!(*ExcludeMenu)->IsOpen()); },
+					[ExcludeMenu]() { if (const TSharedPtr<SMenuAnchor> Anchor = ExcludeMenu->Pin()) Anchor->SetIsOpen(!Anchor->IsOpen()); },
 					nullptr, true)
 			]
 		]
