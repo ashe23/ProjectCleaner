@@ -268,6 +268,14 @@ namespace PjcActions
 		if (bSaved) ScanAndLeaveOutUsed(Packages);
 		if (!ResultsAreCurrent()) return 0;
 
+		// failed to delete before, used by now
+		const int32 NumUsed = Packages.RemoveAll([](const FName Package) {
+			return UPjcSubsystem::GetScanResult().IsInUse(Package);
+		});
+		if (NumUsed > 0) {
+			const TCHAR* Noun = NumUsed == 1 ? TEXT("asset") : TEXT("assets");
+			ShowWarning(FString::Printf(TEXT("%s %s kept: used now"), *PjcFormat::Count(NumUsed), Noun));
+		}
 		if (Packages.Num() == 0) return 0;
 
 		if (bAsk) {

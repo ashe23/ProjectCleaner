@@ -204,6 +204,12 @@ struct FPjcScanResult
 		return Found ? *Found : EPjcAssetStatus::Unused;
 	}
 
+	// Used or editor only: something needs it. Assets to review are not
+	bool IsInUse(const FName Package) const {
+		const EPjcAssetStatus* Found = Status.Find(Package);
+		return Found && (*Found == EPjcAssetStatus::Used || *Found == EPjcAssetStatus::EditorOnly);
+	}
+
 	// Reason of the asset that starts the usage chain of a package, following Parent through Dependency steps:
 	// the own reason of a root, FolderLabel for what a folder label keeps, None for unused packages.
 	// The package that starts the usage chain of a package (itself for a root), None for unused packages

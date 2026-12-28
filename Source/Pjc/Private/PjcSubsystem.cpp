@@ -1055,6 +1055,14 @@ bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 	SettingsScanned = MoveTemp(Settings);
 	ProjectChanges = FPjcProjectChanges {};
 
+	// what the last delete kept and something uses now is no failed delete anymore
+	for (auto It = LastCleanupKept.CreateIterator(); It; ++It) {
+		if (!LastScan.IsInUse(It.Key())) continue;
+
+		LastCleanupBlocked.Remove(It.Key());
+		It.RemoveCurrent();
+	}
+
 	ScanFinished.Broadcast();
 	return true;
 }
