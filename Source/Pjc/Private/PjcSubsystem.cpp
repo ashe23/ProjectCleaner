@@ -2201,7 +2201,8 @@ void UPjcSubsystem::SearchSourceAndConfig(
 			FRegexMatcher Matcher(Pattern, Line);
 			while (Matcher.FindNext()) {
 				// a folder in code. Not in config: Asset Manager and cook settings name folders for their own rules
-				const FString Folder = bConfig ? FString {} : GetNamedFolder(Line, Matcher.GetMatchBeginning(), Matcher.GetMatchEnding());
+				FString Folder = bConfig ? FString {} : GetNamedFolder(Line, Matcher.GetMatchBeginning(), Matcher.GetMatchEnding());
+				if (Folder.Len() >= NAME_SIZE) Folder.Reset();
 				if (const TArray<FAssetData>* InFolder = Folder.IsEmpty() ? nullptr : AssetsByFolder.Find(FName {*Folder})) {
 					for (const auto& Asset : *InFolder) {
 						FolderInfos.AddUnique(FPjcAssetIndirectInfo {Asset, FilePathAbs, i + 1, bEditorFile});
@@ -2212,6 +2213,8 @@ void UPjcSubsystem::SearchSourceAndConfig(
 				while (Match.EndsWith(TEXT(".")) || Match.EndsWith(TEXT("/"))) {
 					Match.LeftChopInline(1);
 				}
+				// longer than any name: no asset, and the engine stops on such a name
+				if (Match.Len() >= NAME_SIZE) continue;
 				// package file names count as package names, e.g. "/Game/Maps/Main.umap" in a map list
 				for (const FString& Extension : {FPackageName::GetAssetPackageExtension(), FPackageName::GetMapPackageExtension()}) {
 					if (Match.EndsWith(Extension)) {
@@ -2226,7 +2229,7 @@ void UPjcSubsystem::SearchSourceAndConfig(
 					ObjectPath = PathConvertToObjectPath(Match + TEXT(".") + FPackageName::GetShortName(Match));
 				}
 
-				if (ObjectPath.IsEmpty()) continue;
+				if (ObjectPath.IsEmpty() || ObjectPath.Len() >= NAME_SIZE) continue;
 
 				const FAssetData AssetData = PjcShim::GetAssetByObjectPath(ObjectPath);
 				if (!AssetData.IsValid() || FolderIsExternal(AssetData.PackagePath.ToString())) continue;
@@ -2252,7 +2255,8 @@ void UPjcSubsystem::SearchSourceAndConfig(
 				const bool bFullPath = MountedRoots.ContainsByPredicate([&Prefix](const FString& Root) {
 					return Prefix.StartsWith(Root);
 				});
-				const TArray<FAssetData>* Named = bFullPath ? nullptr : AssetsByName.Find(FName {*NameMatcher.GetCaptureGroup(1)});
+				const FString Name = NameMatcher.GetCaptureGroup(1);
+				const TArray<FAssetData>* Named = bFullPath || Name.Len() >= NAME_SIZE ? nullptr : AssetsByName.Find(FName {*Name});
 				if (!Named) continue;
 
 				for (const auto& AssetData : *Named) {
@@ -4712,7 +4716,7 @@ void UPjcSubsystem::GetSourceAndConfigTagNames(TSet<FName>& Names) {
 				else if (!bNameChar && Start != INDEX_NONE) {
 					FString Name = Line.Mid(Start, i - Start);
 					Name.TrimCharInline(TCHAR('.'), nullptr);
-					if (Name.Contains(TEXT("."))) {
+					if (Name.Contains(TEXT(".")) && Name.Len() < NAME_SIZE) {
 						Names.Add(FName {*Name});
 					}
 					Start = INDEX_NONE;
