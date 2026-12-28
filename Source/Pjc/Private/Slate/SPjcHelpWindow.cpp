@@ -203,7 +203,7 @@ void SPjcHelpWindow::Construct(const FArguments& InArgs) {
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 4.0f, 0.0f, 0.0f})
 					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("Supports UE 4.27 and 5.0 to 5.8. Links open in the browser."))).ColorAndOpacity(Muted)
+						SNew(STextBlock).Text(FText::FromString(TEXT("Supports UE 4.27 and 5.0 to 5.9. Links open in the browser."))).ColorAndOpacity(Muted)
 					]
 				]
 				+ SVerticalBox::Slot().AutoHeight()

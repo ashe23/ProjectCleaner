@@ -3,7 +3,7 @@ Unreal Engine plugin that finds unused assets and other content problems in your
 
 No more need for Migration and other hacky methods.
 
-Versions Supported: 4.27, 5.0 - 5.8   
+Versions Supported: 4.27, 5.0 - 5.9   
 Platform: Windows, Linux and Mac
 
 <img src="https://github.com/ashe23/ProjectCleaner/assets/8270558/265ed34e-1b7b-46fb-953c-bc0d37c10fd1" />
