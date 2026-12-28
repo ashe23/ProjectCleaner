@@ -39,7 +39,7 @@ struct FPjcScanDraft
 	// True when the draft differs from the project settings: results are from the last scan
 	static bool IsChanged();
 
-	// Call after editing the draft: it stops following the settings and every panel shows the edit
+	// Call after editing the draft: every panel shows the edit
 	static void NotifyEdited();
 
 	// Back to the project settings (Undo)

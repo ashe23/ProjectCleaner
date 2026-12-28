@@ -11,9 +11,14 @@ namespace
 	TOptional<FPjcScanDraft> PjcSharedDraft;
 	FSimpleMulticastDelegate PjcDraftEdited;
 
-	// until edited in a panel, the draft follows the settings when they change elsewhere (e.g. Project Settings)
-	bool bPjcDraftEdited = false;
+	// the settings the draft started from. What a panel did not edit follows the settings when they change elsewhere
+	// (e.g. Project Settings)
 	FPjcScanDraft PjcDraftBase;
+
+	template<typename T>
+	void PjcFollow(T& Draft, const T& Base, const T& Settings) {
+		if (Draft == Base) Draft = Settings;
+	}
 }	// namespace
 
 FPjcScanDraft FPjcScanDraft::FromSettings() {
@@ -68,7 +73,6 @@ void FPjcScanDraft::ApplyToSettings() const {
 	}
 	PjcShim::UpdateDefaultConfigFile(Exclusions);
 
-	bPjcDraftEdited = false;
 	PjcDraftBase = FromSettings();
 }
 
@@ -85,12 +89,19 @@ FPjcScanDraft& FPjcScanDraft::Get() {
 		PjcSharedDraft = FromSettings();
 		PjcDraftBase = PjcSharedDraft.GetValue();
 	}
-	else if (!bPjcDraftEdited) {
-		// settings changed elsewhere: take them over, edits made since the last look stay otherwise
-		FPjcScanDraft Settings = FromSettings();
+	else {
+		const FPjcScanDraft Settings = FromSettings();
 		if (Settings != PjcDraftBase) {
+			FPjcScanDraft& Draft = PjcSharedDraft.GetValue();
+			PjcFollow(Draft.bScanProjectPlugins, PjcDraftBase.bScanProjectPlugins, Settings.bScanProjectPlugins);
+			PjcFollow(Draft.IgnoredPlugins, PjcDraftBase.IgnoredPlugins, Settings.IgnoredPlugins);
+			PjcFollow(Draft.bScanDevelopers, PjcDraftBase.bScanDevelopers, Settings.bScanDevelopers);
+			PjcFollow(Draft.bUnregisteredPrimaryUsed, PjcDraftBase.bUnregisteredPrimaryUsed, Settings.bUnregisteredPrimaryUsed);
+			PjcFollow(Draft.bCinematicAssetsUsed, PjcDraftBase.bCinematicAssetsUsed, Settings.bCinematicAssetsUsed);
+			PjcFollow(Draft.ExcludedFolders, PjcDraftBase.ExcludedFolders, Settings.ExcludedFolders);
+			PjcFollow(Draft.ExcludedClasses, PjcDraftBase.ExcludedClasses, Settings.ExcludedClasses);
+			PjcFollow(Draft.ExcludedAssets, PjcDraftBase.ExcludedAssets, Settings.ExcludedAssets);
 			PjcDraftBase = Settings;
-			PjcSharedDraft = MoveTemp(Settings);
 		}
 	}
 	return PjcSharedDraft.GetValue();
@@ -101,12 +112,10 @@ bool FPjcScanDraft::IsChanged() {
 }
 
 void FPjcScanDraft::NotifyEdited() {
-	bPjcDraftEdited = true;
 	PjcDraftEdited.Broadcast();
 }
 
 void FPjcScanDraft::Revert() {
-	bPjcDraftEdited = false;
 	PjcSharedDraft = FromSettings();
 	PjcDraftBase = PjcSharedDraft.GetValue();
 	PjcDraftEdited.Broadcast();
