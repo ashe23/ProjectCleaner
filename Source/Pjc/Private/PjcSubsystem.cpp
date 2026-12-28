@@ -5532,14 +5532,28 @@ void UPjcSubsystem::GetExternalActorsDependencies(TSet<FName>& OutPackages, TMap
 			const auto OnLinker = [&](FLinkerLoad* LoadedLinker) {
 				if (!LoadedLinker) return;
 
-				for (const FObjectImport& Import : LoadedLinker->ImportMap) {
-					if (Import.OuterIndex.IsNull() && Import.ClassName == NAME_Package) {
-						OutPackages.Add(Import.ObjectName);
-						if (OutActorFiles) {
-							OutActorFiles->FindOrAdd(Import.ObjectName).AddUnique(FName {*PackageName});
-						}
+				const auto Add = [&](const FName Dependency) {
+					OutPackages.Add(Dependency);
+					if (OutActorFiles) {
+						OutActorFiles->FindOrAdd(Dependency).AddUnique(FName {*PackageName});
 					}
+				};
+				for (const FObjectImport& Import : LoadedLinker->ImportMap) {
+					if (Import.OuterIndex.IsNull() && Import.ClassName == NAME_Package) Add(Import.ObjectName);
 				}
+				// soft references are a list of their own, which the linker does not read
+				const FPackageFileSummary& Summary = LoadedLinker->Summary;
+				if (Summary.SoftPackageReferencesOffset <= 0 || Summary.GetFileVersionUE4() < VER_UE4_ADDED_SOFT_OBJECT_PATH) return;
+
+				FArchive& Reader = *LoadedLinker;
+				const int64 Position = Reader.Tell();
+				Reader.Seek(Summary.SoftPackageReferencesOffset);
+				for (int32 Index = 0; Index < Summary.SoftPackageReferencesCount && !Reader.IsError(); ++Index) {
+					FName Dependency;
+					Reader << Dependency;
+					if (!Dependency.IsNone()) Add(Dependency);
+				}
+				Reader.Seek(Position);
 			};
 			const uint32 LoadFlags = LOAD_NoVerify | LOAD_Quiet | LOAD_NoWarn;
 			FLinkerLoad* Linker = LoadPackageLinker(nullptr, *PackageName, LoadFlags, nullptr, nullptr, nullptr, OnLinker);
