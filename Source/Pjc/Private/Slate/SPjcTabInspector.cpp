@@ -685,15 +685,29 @@ TSharedRef<SWidget> SPjcTabInspector::MakeFinder() {
 					]
 					+ SVerticalBox::Slot().FillHeight(1.0f)
 					[
-						SAssignNew(FinderList, SListView<FRowPtr>)
-						.ListItemsSource(&FinderRows)
-						.SelectionMode(ESelectionMode::Single)
-						.OnGenerateRow(this, &SPjcTabInspector::OnGenerateFinderRow)
-						.OnSelectionChanged_Lambda([this](FRowPtr Row, ESelectInfo::Type SelectInfo) {
-							if (Row.IsValid() && SelectInfo != ESelectInfo::Direct && Row->Package != Focus) {
-								SetFocus(Row->Package, true);
-							}
-						})
+						SNew(SOverlay)
+						+ SOverlay::Slot()
+						[
+							SAssignNew(FinderList, SListView<FRowPtr>)
+							.ListItemsSource(&FinderRows)
+							.SelectionMode(ESelectionMode::Single)
+							.OnGenerateRow(this, &SPjcTabInspector::OnGenerateFinderRow)
+							.OnSelectionChanged_Lambda([this](FRowPtr Row, ESelectInfo::Type SelectInfo) {
+								if (Row.IsValid() && SelectInfo != ESelectInfo::Direct && Row->Package != Focus) {
+									SetFocus(Row->Package, true);
+								}
+							})
+						]
+						+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+						[
+							SNew(SBox)
+							.Visibility_Lambda([this]() { return FinderAll.Num() > 0 && FinderRows.Num() == 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+							[
+								PjcWidgets::MakeFilteredOut(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([this]() {
+									return FText::FromString(FString::Printf(TEXT("0 of %s shown"), *PjcFormat::Count(FinderAll.Num())));
+								})), [this]() { ClearFinderFilters(); })
+							]
+						]
 					]
 				]
 			]
@@ -839,6 +853,14 @@ void SPjcTabInspector::ApplyFinderFilter() {
 	}
 	RebuildFinderPills(Counts);
 	FilterFinderRows();
+}
+
+void SPjcTabInspector::ClearFinderFilters() {
+	FinderStatus = EStatusFilter::All;
+	FinderClasses->Reset();
+	FinderText.Reset();
+	FinderSearch->SetText(FText::GetEmpty());
+	ApplyFinderFilter();
 }
 
 void SPjcTabInspector::FilterFinderRows() {
