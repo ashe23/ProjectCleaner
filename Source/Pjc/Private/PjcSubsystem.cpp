@@ -84,6 +84,7 @@ namespace
 		TOptional<TArray<FString>> PlatformsCookAll;
 		TOptional<TArray<FString>> FoldersUsedByProject;
 		TOptional<TSet<FString>> SourceAndConfigWords;
+		TOptional<TArray<FString>> RootPaths;
 
 		void Reset() {
 			AssetsAll.Reset();
@@ -99,6 +100,7 @@ namespace
 			PlatformsCookAll.Reset();
 			FoldersUsedByProject.Reset();
 			SourceAndConfigWords.Reset();
+			RootPaths.Reset();
 		}
 	};
 
@@ -4484,6 +4486,8 @@ FName UPjcSubsystem::GetAssetExactClassName(const FAssetData& InAsset) {
 
 TArray<FString> UPjcSubsystem::GetProjectRootPaths() {
 	TArray<FString> Paths;
+	if (ScanCacheGet(ScanCache.RootPaths, Paths)) return Paths;
+
 	Paths.Add(TEXT("/Game"));
 
 	const UPjcScanSettings* ScanSettings = GetDefault<UPjcScanSettings>();
@@ -4501,6 +4505,7 @@ TArray<FString> UPjcSubsystem::GetProjectRootPaths() {
 		}
 	}
 
+	ScanCacheSet(ScanCache.RootPaths, Paths);
 	return Paths;
 }
 
