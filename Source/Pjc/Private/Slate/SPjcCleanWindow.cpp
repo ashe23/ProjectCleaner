@@ -44,7 +44,7 @@ namespace
 			OutName = SourceControl.GetProvider().GetName().ToString();
 			const bool bGit = OutName.Contains(TEXT("Git"));
 			OutDetail = bGit ? TEXT("Deleted files can be restored from it")
-							 : TEXT("Files are checked out and marked for delete. Submit when the project still works");
+							 : TEXT("Files are checked out and marked for delete. Test the project before you submit");
 			return true;
 		}
 		if (UPjcSubsystem::ProjectHasVersionControl()) {
@@ -286,7 +286,7 @@ FString SPjcCleanWindow::GetBlockReason() const {
 	FString VcsDetail;
 
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) return TEXT("Wait for Asset Registry");
-	if (SPjcScanBar::NeedsRescan()) return TEXT("Rescan first. Results are from before the change");
+	if (SPjcScanBar::NeedsRescan()) return TEXT("Scan results are outdated. Scan again");
 	if (Dirty.Num() > 0) return TEXT("Save and scan first");
 	if (!PjcCleanVersionControl(VcsName, VcsDetail) && !bBackup) return TEXT("Confirm you have a backup");
 	if (Plan.Assets.Num() == 0) return TEXT("Nothing to delete");
@@ -302,12 +302,10 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 		return MakeTuple(Value, FString {What}, FString {ToolTip});
 	};
 	const TArray<TTuple<FString, FString, FString>> Numbers {
-	  Number(PjcFormat::Count(Plan.Assets.Num()), TEXT("Unused assets"), TEXT("Unused assets from last scan. No used asset references them")),
+	  Number(PjcFormat::Count(Plan.Assets.Num()), TEXT("Unused assets"), TEXT("Unused assets found by last scan")),
 	  Number(PjcFormat::Size(Plan.Size), TEXT("Space freed"), TEXT("Size on disk of deleted assets")),
 	  Number(PjcFormat::Count(Plan.NumFoldersEmpty), TEXT("Empty folders"), TEXT("Folders that are empty now or after the delete")),
-	  Number(
-		  PjcFormat::Count(Plan.NumRedirectors), TEXT("Redirectors"), TEXT("Redirectors to deleted assets that nothing uses. They are deleted too")
-	  ),
+	  Number(PjcFormat::Count(Plan.NumRedirectors), TEXT("Redirectors"), TEXT("Unused redirectors to deleted assets")),
 	};
 
 	// where and what: every folder and class
@@ -361,13 +359,13 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 	if (SPjcScanBar::NeedsRescan()) {
 		const bool bSettings = FPjcScanDraft::IsChanged();
 		const TCHAR* What = bSettings ? TEXT("Scan settings changed since last scan") : TEXT("Project changed since last scan");
-		const FString Count = PjcFormat::Count(UPjcSubsystem::GetChangesSinceScan().Num()) + TEXT(" changes \u00B7 these numbers are old");
-		const FString Detail = bSettings ? TEXT("these numbers are old") : Count;
+		const FString Count = PjcFormat::Count(UPjcSubsystem::GetChangesSinceScan().Num()) + TEXT(" changes \u00B7 results are outdated");
+		const FString Detail = bSettings ? TEXT("results are outdated") : Count;
 		AddCheck(MakeCheck(ECheck::Warn, What, Detail, MakeButton(TEXT("Rescan"), OnScanAgain)));
 	}
 	if (Plan.NumReview > 0) {
 		const FString ReviewTitle = FString::Printf(TEXT("%s assets to review"), *PjcFormat::Count(Plan.NumReview));
-		const TCHAR* ReviewDetail = TEXT("Kept because scan is not sure about them");
+		const TCHAR* ReviewDetail = TEXT("Possibly used. Kept until you review them");
 		AddCheck(MakeCheck(ECheck::Info, ReviewTitle, ReviewDetail, MakeButton(TEXT("Review"), OnReview)));
 	}
 	TArray<UPackage*> Dirty;
@@ -405,7 +403,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 		AddCheck(MakeCheck(ECheck::None, TEXT("Cook check"), TEXT("Last cook includes almost all assets \u00B7 not compared"), NoExtra));
 	}
 	else if (Cook.NumPackaged > 0) {
-		const FString Packaged = PjcFormat::Count(Cook.NumPackaged) + TEXT(" unused assets are in last cook. Clean project keeps them in Review");
+		const FString Packaged = PjcFormat::Count(Cook.NumPackaged) + TEXT(" unused assets were packaged by last cook. They are kept for review");
 		AddCheck(MakeCheck(ECheck::Ok, TEXT("Cook check"), Packaged, NoExtra));
 	}
 	else {
@@ -418,9 +416,9 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 		AddCheck(MakeCheck(ECheck::Warn, TEXT("Asset Registry"), TEXT("Still discovering assets"), NoExtra));
 	}
 	else {
-		AddCheck(MakeCheck(ECheck::Ok, TEXT("Asset Registry ready"), TEXT("All assets were found before scan"), NoExtra));
+		AddCheck(MakeCheck(ECheck::Ok, TEXT("Asset Registry ready"), TEXT("All assets are discovered"), NoExtra));
 	}
-	const TCHAR* FailDetail = TEXT("They are kept and listed at the end, with the reason and what to do");
+	const TCHAR* FailDetail = TEXT("Kept and listed in the result with the reason");
 	AddCheck(MakeCheck(ECheck::Info, TEXT("Assets that fail to delete"), FailDetail, NoExtra));
 	const TCHAR* EditorsDetail = TEXT("All open asset editors close before the delete");
 	AddCheck(MakeCheck(ECheck::Info, TEXT("Asset editors close first"), EditorsDetail, NoExtra));
@@ -431,7 +429,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 			PjcTabs::ShowIssues(PjcTabs::GetMain(), static_cast<uint8>(EPjcIssueCategory::Redirectors));
 		};
 		const FString StayTitle = FString::Printf(TEXT("%s redirectors stay"), *PjcFormat::Count(Plan.NumRedirectorsLeft));
-		const TCHAR* StayDetail = TEXT("Nothing used is deleted through them. Fix them in Issues when your team is ready");
+		const TCHAR* StayDetail = TEXT("Their target assets are kept. You can fix redirectors in Issues");
 		AddCheck(MakeCheck(ECheck::Info, StayTitle, StayDetail, MakeButton(TEXT("Issues"), OnRedirectors)));
 	}
 
@@ -604,7 +602,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeRun() {
 			]
 			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 12.0f, 0.0f, 0.0f})
 			[
-				MakeNote(TEXT("The editor deletes in batches. If something still holds an asset, it is kept and listed at the end."), false)
+				MakeNote(TEXT("Assets are deleted in batches. Assets that fail to delete are listed in the result."), false)
 			]
 		]
 		+ SVerticalBox::Slot().AutoHeight()
@@ -764,7 +762,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 	  MakeTuple(
 		  PjcFormat::Count(CleanResult.NotDeleted.Num() + CleanResult.Blocked.Num()),
 		  FString {TEXT("Not deleted")},
-		  FString {TEXT("Unused assets the delete could not remove. The notes below tell why")}
+		  FString {TEXT("Unused assets that could not be deleted. See the notes below")}
 	  ),
 	  MakeTuple(PjcFormat::Size(CleanResult.SizeFreed), FString {TEXT("Space freed")}, FString {TEXT("Size on disk of deleted assets")}),
 	  MakeTuple(PjcFormat::Count(CleanResult.NumFoldersRemoved), FString {TEXT("Folders removed")}, FString {TEXT("Empty folders deleted")}),
@@ -791,7 +789,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 		for (int32 Index = 0; Index < CleanResult.Skipped.Num() && Index < 8; ++Index) {
 			Names.Add(FPackageName::GetShortName(CleanResult.Skipped[Index]));
 		}
-		const FString SkippedText = FString::Printf(TEXT("%s skipped because they are used now: "), *PjcFormat::Count(CleanResult.Skipped.Num()));
+		const FString SkippedText = FString::Printf(TEXT("%s skipped, now used: "), *PjcFormat::Count(CleanResult.Skipped.Num()));
 		AddNote(SkippedText + FString::Join(Names, TEXT(", ")), true);
 	}
 	if (CleanResult.NumForced > 0) {
@@ -799,22 +797,21 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 	}
 	if (CleanResult.NumInMemory > 0) {
 		const FString InMemory
-			= FString::Printf(TEXT("%s deleted from disk, but the editor still holds them. "), *PjcFormat::Count(CleanResult.NumInMemory));
-		AddNote(InMemory + TEXT("Restart the editor to remove them from the lists."), true);
+			= FString::Printf(TEXT("%s deleted from disk, but still loaded in the editor. "), *PjcFormat::Count(CleanResult.NumInMemory));
+		AddNote(InMemory + TEXT("Restart the editor to update the lists."), true);
 	}
 	if (CleanResult.Blocked.Num() > 0) {
 		const FString Lines = FString::Join(TArray<FString> {CleanResult.Blocked.GetData(), FMath::Min(CleanResult.Blocked.Num(), 8)}, TEXT("\n"));
 		const FString Held = FString::Printf(TEXT("%s kept by revision control. "), *PjcFormat::Count(CleanResult.Blocked.Num()));
-		const TCHAR* Next = TEXT("Get the latest or wait for the checkout to end, then clean again. Force delete cannot remove them.\n");
+		const TCHAR* Next = TEXT("Sync to latest or wait until they are checked in, then clean again. Force delete cannot remove them.\n");
 		AddNote(Held + Next + Lines, true);
 	}
 	if (CleanResult.NotDeleted.Num() > 0) {
 		const FString Lines
 			= FString::Join(TArray<FString> {CleanResult.NotDeleted.GetData(), FMath::Min(CleanResult.NotDeleted.Num(), 8)}, TEXT("\n"));
 		const FString Held
-			= FString::Printf(TEXT("%s failed to delete. Each line shows what still holds it. "), *PjcFormat::Count(CleanResult.NotDeleted.Num()));
-		const TCHAR* Next
-			= TEXT("Close what uses them and clean again, or use Force delete: it clears the references in memory and cannot be undone.\n");
+			= FString::Printf(TEXT("%s failed to delete because they are still in use. "), *PjcFormat::Count(CleanResult.NotDeleted.Num()));
+		const TCHAR* Next = TEXT("Close editors that use them and clean again, or use Force delete. Force delete cannot be undone.\n");
 		AddNote(Held + Next + Lines, true);
 	}
 	if (CleanResult.Broken.Num() > 0) {
@@ -827,17 +824,17 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 		AddNote(BrokenText + FString::Join(Names, TEXT(", ")), true);
 	}
 	else {
-		AddNote(TEXT("References check: no asset references a deleted one."), false);
+		AddNote(TEXT("No references to deleted assets found."), false);
 	}
 	FString VcsName;
 	FString VcsDetail;
 	if (PjcCleanVersionControl(VcsName, VcsDetail)) {
-		AddNote(TEXT("Version control (") + VcsName + TEXT("): deleted files show as removed. Commit when the project still works."), false);
+		AddNote(TEXT("Version control (") + VcsName + TEXT("): deleted files are marked as removed. Test the project before you commit."), false);
 	}
 	else {
-		AddNote(TEXT("No version control. Keep your backup until you are sure the project works."), true);
+		AddNote(TEXT("No version control. Keep your backup until you have tested the project."), true);
 	}
-	AddNote(TEXT("Next: open the main maps and play them before you commit."), false);
+	AddNote(TEXT("Open and play your main maps to check the project."), false);
 
 	const bool bHeld = CleanResult.NotDeleted.Num() > 0;
 	const bool bFailed = bHeld || CleanResult.Blocked.Num() > 0;

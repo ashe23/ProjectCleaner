@@ -229,12 +229,11 @@ bool SPjcDialog::Show(
 FPjcDialogPart SPjcDialog::MakeVersionControlNote() {
 	FPjcDialogPart Part;
 	if (UPjcSubsystem::ProjectHasVersionControl()) {
-		Part.Note = TEXT("Version control found. Deleted and resaved files can be restored from it.");
+		Part.Note = TEXT("Deleted and resaved files can be restored from version control.");
 		Part.NoteColor = TEXT("ProjectCleaner.Color.Ok");
 	}
 	else {
-		Part.Note
-			= TEXT("No version control found for this project. ") TEXT("Changes cannot be undone. Copy the project folder to a safe place first.");
+		Part.Note = TEXT("No version control found for this project. ") TEXT("Changes cannot be undone. Back up the project folder first.");
 		Part.NoteColor = TEXT("ProjectCleaner.Color.Yellow");
 	}
 	return Part;

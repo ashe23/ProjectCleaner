@@ -82,7 +82,7 @@ namespace PjcActions
 		if (NumDirty() == 0) return true;
 
 		if (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
-			const TCHAR* Unsaved = TEXT("Delete needs all assets saved. Nothing was deleted.");
+			const TCHAR* Unsaved = TEXT("Save all assets before you delete. Nothing was deleted.");
 			UPjcSubsystem::ShowNotificationWithOutputLog(Unsaved, SNotificationItem::CS_Fail, 5.0f);
 			return false;
 		}
@@ -112,8 +112,8 @@ namespace PjcActions
 			}
 			const FString More = Holders.Num() > Names.Num() ? FString::Printf(TEXT(" and %d more"), Holders.Num() - Names.Num()) : FString {};
 			const FString Used = FString::Join(Names, TEXT(", ")) + More;
-			const FString Why = TEXT("Used assets reference them. Deleting them breaks these assets: ") + Used;
-			const FString Message = Why + TEXT(".\n\nKeep them, or remove those references first.");
+			const FString Why = TEXT("Referenced by used assets: ") + Used;
+			const FString Message = Why + TEXT(".\n\nRemove these references first.");
 			PjcShim::ShowDialog(FText::FromString(TEXT("Cannot delete")), FText::FromString(Message), EAppMsgType::Ok);
 			return false;
 		}
@@ -191,19 +191,19 @@ namespace PjcActions
 		TArray<FPjcDialogPart> Parts;
 		FPjcDialogPart& What = Parts.AddDefaulted_GetRef();
 		What.Note
-			= TEXT("They leave Review and count as unused. Nothing is deleted now. ") TEXT("Clean project or the Assets tab deletes them later.");
+			= TEXT("Moves the assets from Review to Unused. Nothing is deleted yet. ") TEXT("Delete them with Clean project or in the Assets tab.");
 		FPjcDialogPart& List = Parts.AddDefaulted_GetRef();
 		List.Heading = TEXT("Assets \u00B7 ") + PjcFormat::Size(Size);
 		List.Table = FPjcTable::MakeAssets(Assets, Sizes);
 		if (NumWith > 0) {
 			FPjcDialogPart& With = Parts.AddDefaulted_GetRef();
 			With.Note
-				= FString::Printf(TEXT("%s more assets to review also become unused. Only these assets keep them."), *PjcFormat::Count(NumWith));
+				= FString::Printf(TEXT("%s more assets to review become unused. They are used only by these assets."), *PjcFormat::Count(NumWith));
 			With.NoteColor = TEXT("ProjectCleaner.Color.Yellow");
 		}
 		FPjcDialogPart& Saved = Parts.AddDefaulted_GetRef();
-		Saved.Note = TEXT("Saved in Config/DefaultEditor.ini. Your team shares this file. ")
-			TEXT("Issues \u203A Assets to review \u203A Marked unused lists them. ") TEXT("If a used asset references one, it stays used.");
+		Saved.Note = TEXT("Saved to Config/DefaultEditor.ini, shared with the team. ")
+			TEXT("Listed in Issues \u203A Assets to review \u203A Marked unused. ") TEXT("Assets referenced by used assets stay used.");
 		const TCHAR* Plural = Paths.Num() == 1 ? TEXT("") : TEXT("s");
 		const FString Title = FString::Printf(TEXT("Mark %s asset%s unused"), *PjcFormat::Count(Paths.Num()), Plural);
 		if (!SPjcDialog::Show(Title, Parts, TEXT("Mark unused"))) return;
@@ -240,9 +240,9 @@ namespace PjcActions
 	}
 
 	FString GetForceDeleteWarning() {
-		return TEXT("Uses the engine's Force Delete, as in Content Browser. ")
-			TEXT("It clears references to these assets in memory and in open asset editors. Then it deletes them. ")
-				TEXT("Unsaved changes in those editors can be lost. You cannot undo it.");
+		return TEXT("Same as Force Delete in Content Browser. ")
+			TEXT("Clears all references to these assets in memory and in open asset editors, then deletes them. ")
+				TEXT("Unsaved changes in these editors can be lost. This cannot be undone.");
 	}
 
 	int32 ForceDelete(const TArray<FName>& InPackages, const bool bAsk, const bool bScan, int32* OutInMemory) {
@@ -266,7 +266,7 @@ namespace PjcActions
 			TArray<FString> HeldBy;
 			for (const FName Package : Packages) {
 				const FString* Holder = Kept.Find(Package);
-				HeldBy.Add(Holder ? *Holder : FString {TEXT("something in memory")});
+				HeldBy.Add(Holder ? *Holder : FString {TEXT("unknown object in memory")});
 			}
 			What.Table = FPjcTable::MakePackages(Packages, {}, HeldBy);
 			Parts.Add(SPjcDialog::MakeVersionControlNote());

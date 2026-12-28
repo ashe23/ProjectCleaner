@@ -24,10 +24,10 @@ namespace
 	// unity builds join files: names unique to this file
 	constexpr float PjcDeleteDialogWidth = 560.0f;
 	constexpr float PjcDeleteDialogMaxHeight = 640.0f;
-	const TCHAR* const PjcDeleteDialogVcsFound = TEXT("Version control found. Deleted assets can be restored from it.");
+	const TCHAR* const PjcDeleteDialogVcsFound = TEXT("Deleted assets can be restored from version control.");
 	// clang-format off
 	const TCHAR* const PjcDeleteDialogVcsMissing = TEXT("No version control found for this project. ")
-		TEXT("Deleted files cannot be restored. Copy the project folder to a safe place first.");
+		TEXT("Deleted files cannot be restored. Back up the project folder first.");
 	// clang-format on
 
 	TSharedRef<SWidget> PjcDeleteDialogNote(const FString& Text, const FName Color) {
@@ -113,7 +113,7 @@ void SPjcDeleteDialog::Construct(const FArguments& InArgs) {
 		Body->AddSlot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
 		[
 			PjcDeleteDialogNote(
-				TEXT("Unused assets that reference the selection. The engine cannot delete an asset while something references it."),
+				TEXT("Unused assets that reference the selection. They must be deleted too."),
 				TEXT("ProjectCleaner.Color.Yellow")
 			)
 		];
