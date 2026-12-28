@@ -434,12 +434,18 @@ namespace PjcShim
 	bool MakeCollection(const FString& BaseName, const TArray<FAssetData>& Assets, FName& OutName) {
 		if (Assets.Num() == 0 || !FCollectionManagerModule::IsModuleAvailable()) return false;
 
+		// the engine refuses spaces and most signs in the name of a collection, and long names do not fit in a file path
+		FString ValidName = BaseName.Left(64);
+		for (const TCHAR* Char = INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS; *Char; ++Char) {
+			ValidName.ReplaceCharInline(*Char, TEXT('_'));
+		}
+
 		// local: only this user sees it, nothing goes to source control
 		const ECollectionShareType::Type Share = ECollectionShareType::CST_Local;
 		ICollectionManager& CollectionManager = FCollectionManagerModule::GetModule().Get();
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 6
 		const TSharedRef<ICollectionContainer>& Collections = CollectionManager.GetProjectCollectionContainer();
-		Collections->CreateUniqueCollectionName(FName {*BaseName}, Share, OutName);
+		Collections->CreateUniqueCollectionName(FName {*ValidName}, Share, OutName);
 		if (!Collections->CreateCollection(OutName, Share, ECollectionStorageMode::Static)) return false;
 
 		TArray<FSoftObjectPath> ObjectPaths;
@@ -448,7 +454,7 @@ namespace PjcShim
 		}
 		return Collections->AddToCollection(OutName, Share, ObjectPaths);
 #elif ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 1
-		CollectionManager.CreateUniqueCollectionName(FName {*BaseName}, Share, OutName);
+		CollectionManager.CreateUniqueCollectionName(FName {*ValidName}, Share, OutName);
 		if (!CollectionManager.CreateCollection(OutName, Share, ECollectionStorageMode::Static)) return false;
 
 		TArray<FSoftObjectPath> ObjectPaths;
@@ -457,7 +463,7 @@ namespace PjcShim
 		}
 		return CollectionManager.AddToCollection(OutName, Share, ObjectPaths);
 #else
-		CollectionManager.CreateUniqueCollectionName(FName {*BaseName}, Share, OutName);
+		CollectionManager.CreateUniqueCollectionName(FName {*ValidName}, Share, OutName);
 		if (!CollectionManager.CreateCollection(OutName, Share, ECollectionStorageMode::Static)) return false;
 
 		TArray<FName> ObjectPaths;
