@@ -419,6 +419,46 @@ void SPjcTabIssues::ShowCategory(const EPjcIssueCategory InCategory, const bool 
 		Filters.Add(InReason);
 	}
 	RebuildRows();
+	DropOldFilters();
+	RebuildList();
+}
+
+bool SPjcTabIssues::HasKept() const {
+	return Category == EPjcIssueCategory::External || Category == EPjcIssueCategory::Corrupted;
+}
+
+void SPjcTabIssues::DropOldFilters() {
+	bool bChanged = false;
+	if (bMarked && AllRows.Num() == 0) {
+		bMarked = false;
+		bChanged = true;
+	}
+	if (bKept && GetTotal() == 0) {
+		bKept = false;
+		bChanged = true;
+	}
+	for (auto It = Filters.CreateIterator(); It; ++It) {
+		if (FilterKeys.Contains(*It)) continue;
+
+		It.RemoveCurrent();
+		bChanged = true;
+	}
+	if (bChanged) RebuildRows();
+}
+
+int32 SPjcTabIssues::GetTotal() const {
+	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
+	if (bKept) return Category == EPjcIssueCategory::External ? Result.FilesExternalKept.Num() : Result.FilesCorruptedKept.Num();
+	if (bMarked) return Result.MarkedUnusedRoots.Num();
+
+	return GetCount(Category);
+}
+
+void SPjcTabIssues::ClearFilters() {
+	Filters.Reset();
+	Search.Reset();
+	if (SearchBox.IsValid()) SearchBox->SetText(FText::GetEmpty());
+	RebuildRows();
 	RebuildList();
 }
 
@@ -430,6 +470,7 @@ void SPjcTabIssues::OnScanFinished() {
 		NumReview += FPjcUnusedTree::IsInSet(Result, Asset.PackageName, EPjcAssetSet::Review) ? 1 : 0;
 	}
 	RebuildRows();
+	DropOldFilters();
 	RebuildList();
 }
 
@@ -771,7 +812,26 @@ void SPjcTabIssues::RebuildList() {
 	});
 	// clang-format on
 
-	if (AllRows.Num() == 0) {
+	ShowList();
+}
+
+void SPjcTabIssues::ShowList() {
+	if (!ListBox.IsValid() || !ListView.IsValid()) return;
+
+	const int32 Total = GetTotal();
+	if (Total > 0 && Rows.Num() == 0) {
+		const FText Shown = FText::FromString(FString::Printf(TEXT("0 of %s shown"), *PjcFormat::Count(Total)));
+		// clang-format off
+		ListBox->SetContent(
+			SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
+			[
+				PjcWidgets::MakeFilteredOut(Shown, [this]() { ClearFilters(); })
+			]
+		);
+		// clang-format on
+		return;
+	}
+	if (Total == 0) {
 		// clang-format off
 		ListBox->SetContent(
 			SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
@@ -833,6 +893,7 @@ void SPjcTabIssues::ApplyFilter() {
 	if (ListView.IsValid()) {
 		ListView->RequestListRefresh();
 	}
+	ShowList();
 }
 
 TSharedRef<SWidget> SPjcTabIssues::MakeCategories() {
@@ -970,15 +1031,15 @@ TSharedRef<SWidget> SPjcTabIssues::MakeHeader() {
 }
 
 FText SPjcTabIssues::GetCountText() const {
-	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
-	const int32 Num = Category == EPjcIssueCategory::External && bKept ? Result.FilesExternalKept.Num() : GetCount(Category);
+	const int32 Num = GetTotal();
 	if (Num == 0) return FText::GetEmpty();
 
 	const TCHAR* Noun = TEXT("file");
 	Noun = Category == EPjcIssueCategory::Redirectors ? TEXT("redirector") : Noun;
 	Noun = Category == EPjcIssueCategory::Empty ? TEXT("folder") : Noun;
 	Noun = Category == EPjcIssueCategory::Review || Category == EPjcIssueCategory::Failed ? TEXT("asset") : Noun;
-	return FText::FromString(FString::Printf(TEXT("%s %s%s"), *PjcFormat::Count(Num), Noun, Num == 1 ? TEXT("") : TEXT("s")));
+	const FString All = PjcFormat::Plural(Num, Noun);
+	return FText::FromString(Rows.Num() == Num ? All : PjcFormat::Count(Rows.Num()) + TEXT(" of ") + All);
 }
 
 TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
@@ -1081,11 +1142,14 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			[
 				SNew(SBox).WidthOverride(240.0f)
 				[
-					SNew(SSearchBox)
+					SAssignNew(SearchBox, SSearchBox)
 					.Style(&PjcShim::GetSearchBoxStyle())
 					.HintText_Lambda([this]() { return FText::FromString(TEXT("Search ") + GetTitle().ToString().ToLower()); })
 					.OnTextChanged_Lambda([this](const FText& Text) {
-						Search = Text.ToString().TrimStartAndEnd();
+						const FString NewSearch = Text.ToString().TrimStartAndEnd();
+						if (NewSearch.Equals(Search)) return;
+
+						Search = NewSearch;
 						ApplyFilter();
 					})
 				]

@@ -13,6 +13,7 @@ struct FPjcRedirectorFixResult;
 class FTabManager;
 class SBox;
 class SHorizontalBox;
+class SSearchBox;
 class SVerticalBox;
 
 enum class EPjcIssueCategory : uint8
@@ -109,6 +110,15 @@ class SPjcTabIssues final : public SCompoundWidget
 	void RebuildRows();
 	void RebuildList();
 	void ApplyFilter();
+	// The list, or in its place that nothing was found or that the filters hide every item
+	void ShowList();
+	// Takes off the filters that match nothing anymore, after a scan or in another category
+	void DropOldFilters();
+	void ClearFilters();
+	// Items of the category in this mode (kept, marked unused), before the filters and the search
+	int32 GetTotal() const;
+	// Categories with files the plugin never deletes, listed apart
+	bool HasKept() const;
 	int32 GetCount(const EPjcIssueCategory InCategory) const;
 	TArray<FColumn> GetColumns() const;
 
@@ -166,7 +176,8 @@ class SPjcTabIssues final : public SCompoundWidget
 	TArray<FRowPtr> AllRows;
 	TArray<FRowPtr> Rows;
 	FString Search;
-	// External files: kept ones instead of those to review
+	TSharedPtr<SSearchBox> SearchBox;
+	// External and corrupted files: kept ones instead of those to delete
 	bool bKept = false;
 	// Assets to review: the ones marked unused instead of the ones to decide
 	bool bMarked = false;

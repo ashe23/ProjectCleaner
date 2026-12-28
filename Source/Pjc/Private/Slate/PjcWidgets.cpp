@@ -113,6 +113,33 @@ namespace PjcWidgets
 		return SNew(SPjcTextToolTip, Text);
 	}
 
+	TSharedRef<SWidget> MakeFilteredOut(const TAttribute<FText>& Text, TFunction<void()> OnClear) {
+		// clang-format off
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
+			[
+				SNew(STextBlock).Text(Text).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(FMargin {0.0f, 4.0f})
+			[
+				SNew(SButton)
+				.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
+#if ENGINE_MAJOR_VERSION < 5
+				.ForegroundColor(FSlateColor::UseForeground())
+#endif
+				.ContentPadding(FMargin {4.0f, 0.0f})
+				.Cursor(EMouseCursor::Hand)
+				.OnClicked_Lambda([OnClear]() {
+					OnClear();
+					return FReply::Handled();
+				})
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("Clear filters"))).ColorAndOpacity(GetColor("ProjectCleaner.Color.Link"))
+				]
+			];
+		// clang-format on
+	}
+
 	SHeaderRow::FColumn::FArguments MakeColumn(SHeaderRow::FColumn::FArguments Column, const TAttribute<FText>& ToolTip) {
 #if ENGINE_MAJOR_VERSION < 5
 		// 4.27 headers take only text

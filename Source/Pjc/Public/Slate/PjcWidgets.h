@@ -53,6 +53,9 @@ namespace PjcWidgets
 	// Tooltip with only text, in the same look; shows nothing while the text is empty
 	TSharedRef<SToolTip> MakeToolTip(const TAttribute<FText>& Text);
 
+	// In the place of a list whose rows are all filtered out: how many are shown, and a link that clears the filters
+	TSharedRef<SWidget> MakeFilteredOut(const TAttribute<FText>& Text, TFunction<void()> OnClear);
+
 	// A header column with a tooltip in the same look
 	SHeaderRow::FColumn::FArguments MakeColumn(SHeaderRow::FColumn::FArguments Column, const TAttribute<FText>& ToolTip);
 
