@@ -197,7 +197,7 @@ TSharedRef<SWidget> SPjcToolFrame::MakeSideColumn(const TSharedRef<SWidget>& Sid
 				]
 				+ SScrollBox::Slot().Padding(FMargin {8.0f, 0.0f, 0.0f, 8.0f})
 				[
-					PjcWidgets::MakeCard(SNew(SPjcScanSettings).FoldKey(FName {*(PageName.ToString() + TEXT("Folded"))}), FMargin {4.0f, 6.0f})
+					PjcWidgets::MakeSection(SNew(SPjcScanSettings).FoldKey(FName {*(PageName.ToString() + TEXT("Folded"))}), FMargin {0.0f, 8.0f, 0.0f, 6.0f})
 				]
 			]
 		]

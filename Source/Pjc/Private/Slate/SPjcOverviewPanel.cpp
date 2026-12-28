@@ -84,15 +84,17 @@ void SPjcOverviewPanel::Rebuild() {
 	}
 
 	const TSharedRef<SVerticalBox> Cards = SNew(SVerticalBox);
+	bool bFirst = true;
 	for (const TSharedRef<SWidget>& Card : {MakeStatus(), MakeIssues(), MakeShipped()}) {
 		if (Card == SNullWidget::NullWidget) continue;
 
 		// clang-format off
-		Cards->AddSlot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 10.0f})
+		Cards->AddSlot().AutoHeight()
 		[
-			Card
+			PjcWidgets::MakeSection(Card, FMargin {4.0f, bFirst ? 2.0f : 12.0f, 4.0f, 14.0f}, !bFirst)
 		];
 		// clang-format on
+		bFirst = false;
 	}
 	Body->SetContent(Cards);
 }
@@ -708,7 +710,7 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCard(
 
 	const bool bContent = Content != SNullWidget::NullWidget;
 	// clang-format off
-	const TSharedRef<SWidget> Inner = SNew(SVerticalBox)
+	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, bContent ? 6.0f : 0.0f})
 		[
 			Head
@@ -717,28 +719,6 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCard(
 		[
 			Content
 		];
-	// clang-format on
-	if (!Accent.IsSet()) {
-		return PjcWidgets::MakeCard(Inner, FMargin {10.0f, 8.0f, 10.0f, 9.0f});
-	}
-
-	// a strip of the accent color along the left edge
-	// clang-format off
-	return PjcWidgets::MakeCard(
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth()
-		[
-			SNew(SBox).WidthOverride(3.0f)
-			[
-				SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(Accent.GetValue())
-			]
-		]
-		+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(FMargin {9.0f, 7.0f, 9.0f, 8.0f})
-		[
-			Inner
-		],
-		FMargin {1.0f}
-	);
 	// clang-format on
 }
 

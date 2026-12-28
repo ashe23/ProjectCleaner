@@ -417,6 +417,23 @@ namespace PjcWidgets
 		// clang-format on
 	}
 
+	TSharedRef<SWidget> MakeSection(const TSharedRef<SWidget>& Content, const FMargin& Padding, const bool bLine) {
+		// clang-format off
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).HeightOverride(1.0f).Visibility(bLine ? EVisibility::Visible : EVisibility::Collapsed)
+				[
+					SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(GetColor("ProjectCleaner.Color.Line"))
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(Padding)
+			[
+				Content
+			];
+		// clang-format on
+	}
+
 	TSharedRef<SWidget> MakeCardTitle(const FString& Title) {
 		// clang-format off
 		return SNew(STextBlock)

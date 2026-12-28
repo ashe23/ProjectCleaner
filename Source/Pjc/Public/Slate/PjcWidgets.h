@@ -112,6 +112,9 @@ namespace PjcWidgets
 	// Content on the card background
 	TSharedRef<SWidget> MakeCard(const TSharedRef<SWidget>& Content, const FMargin& Padding);
 
+	// Content of a side column under a thin line, or without the line for the first one
+	TSharedRef<SWidget> MakeSection(const TSharedRef<SWidget>& Content, const FMargin& Padding, const bool bLine = true);
+
 	// Title of a card: small, bold, upper case, muted
 	TSharedRef<SWidget> MakeCardTitle(const FString& Title);
 
