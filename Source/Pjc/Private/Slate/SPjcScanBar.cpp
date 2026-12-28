@@ -63,7 +63,7 @@ void SPjcScanBar::Construct(const FArguments& InArgs) {
 				.ContentPadding(FMargin {10.0f, 4.0f, 14.0f, 4.0f})
 				.ToolTip(PjcWidgets::MakeToolTip(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([]() {
 					const TCHAR* Settings = TEXT("Applies changed settings and scans again");
-					return FText::FromString(FPjcScanDraft::IsChanged() ? Settings : TEXT("Scans changed project again"));
+					return FText::FromString(FPjcScanDraft::IsChanged() || UPjcSubsystem::HasSettingsChanges() ? Settings : TEXT("Scans changed project again"));
 				}))))
 				.Visibility(this, &SPjcScanBar::GetRescanVisibility)
 				.OnClicked(this, &SPjcScanBar::OnRescanClicked)
@@ -205,7 +205,8 @@ TSharedRef<SWidget> SPjcScanBar::MakeButtonLabel(const FString& Text) {
 }
 
 bool SPjcScanBar::NeedsRescan() {
-	return FPjcScanDraft::IsChanged() || (UPjcSubsystem::GetScanResult().IsValid() && UPjcSubsystem::GetChangesSinceScan().Num() > 0);
+	const bool bProject = UPjcSubsystem::GetScanResult().IsValid() && UPjcSubsystem::GetChangesSinceScan().Num() > 0;
+	return bProject || UPjcSubsystem::HasSettingsChanges() || FPjcScanDraft::IsChanged();
 }
 
 void SPjcScanBar::ScanProject(const bool bByUser) {
@@ -303,7 +304,7 @@ FReply SPjcScanBar::OnCleanClicked() const {
 
 FText SPjcScanBar::GetStatusText() const {
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
-	if (FPjcScanDraft::IsChanged()) {
+	if (FPjcScanDraft::IsChanged() || UPjcSubsystem::HasSettingsChanges()) {
 		return FText::FromString(TEXT("Settings changed \u00B7 results are outdated"));
 	}
 	if (!Result.IsValid()) {

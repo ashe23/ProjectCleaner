@@ -357,7 +357,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 		PjcTabs::ShowIssues(PjcTabs::GetMain(), static_cast<uint8>(EPjcIssueCategory::Review));
 	};
 	if (SPjcScanBar::NeedsRescan()) {
-		const bool bSettings = FPjcScanDraft::IsChanged();
+		const bool bSettings = FPjcScanDraft::IsChanged() || UPjcSubsystem::HasSettingsChanges();
 		const TCHAR* What = bSettings ? TEXT("Scan settings changed since last scan") : TEXT("Project changed since last scan");
 		const FString Count = PjcFormat::Plural(UPjcSubsystem::GetChangesSinceScan().Num(), TEXT("change")) + TEXT(" \u00B7 results are outdated");
 		const FString Detail = bSettings ? TEXT("results are outdated") : Count;

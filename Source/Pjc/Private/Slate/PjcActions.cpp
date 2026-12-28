@@ -295,6 +295,8 @@ namespace PjcActions
 	}
 
 	void Exclude(const TArray<FString>& Folders, const TArray<FString>& Classes, const TArray<FString>& Assets, const FString& Message) {
+		// other changed settings still need a scan
+		const bool bOnlyThese = !FPjcScanDraft::IsChanged() && !UPjcSubsystem::HasSettingsChanges();
 		UPjcAssetExcludeSettings* Settings = GetMutableDefault<UPjcAssetExcludeSettings>();
 		for (const auto& Folder : Folders) {
 			if (!Settings->ExcludedFolders.ContainsByPredicate([&Folder](const FDirectoryPath& Path) {
@@ -325,8 +327,8 @@ namespace PjcActions
 		FPjcScanDraft::OnEdited().Broadcast();
 
 		UPjcSubsystem::ShowNotification(Message + TEXT(" \u00B7 saved to Config/DefaultEditor.ini"), SNotificationItem::CS_Success, 4.0f);
-		// an exclusion only keeps more assets: the last result takes it at once. Other changed settings still need a scan
-		if (FPjcScanDraft::IsChanged() || !UPjcSubsystem::ApplyExclusionsInPlace()) {
+		// an exclusion only keeps more assets: the last result takes it at once
+		if (!bOnlyThese || !UPjcSubsystem::ApplyExclusionsInPlace()) {
 			SPjcScanBar::ScanProject();
 		}
 	}

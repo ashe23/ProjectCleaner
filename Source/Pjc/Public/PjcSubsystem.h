@@ -140,6 +140,9 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// Assets added, removed, renamed or saved in the scanned content since the last scan; nothing before the first scan
 	static const FPjcProjectChanges& GetChangesSinceScan();
 
+	// Scan settings or exclusions differ from the ones of the last scan. False before the first scan
+	static bool HasSettingsChanges();
+
 	// Levels or assets with unsaved changes. Clean project waits for them: a delete reads the saved files, and the save can
 	// make an asset used (an actor placed in an unsaved level)
 	static bool HasUnsavedAssets();

@@ -56,6 +56,7 @@
 #include "UObject/Linker.h"
 #include "UObject/LinkerLoad.h"
 #include "UObject/ReferencerFinder.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Docking/TabManager.h"
 #include "HAL/PlatformProcess.h"
@@ -168,6 +169,17 @@ namespace
 	TSet<TWeakObjectPtr<UPackage>> PackagesDirty;
 	uint64 UnsavedFrame = MAX_uint64;
 	bool bUnsaved = false;
+
+	// the settings the last scan used: an object gets the values its class has now
+	TArray<TStrongObjectPtr<UObject>> SettingsScanned;
+
+	TArray<TStrongObjectPtr<UObject>> PjcCopySettings() {
+		TArray<TStrongObjectPtr<UObject>> Copies;
+		for (UClass* Class : {UPjcScanSettings::StaticClass(), UPjcAssetExcludeSettings::StaticClass(), UPjcFileExcludeSettings::StaticClass()}) {
+			Copies.Emplace(NewObject<UObject>(GetTransientPackage(), Class));
+		}
+		return Copies;
+	}
 
 	// detail of the cinematic reason, then the class
 	const FString PjcCinematicDetail = TEXT("Cinematic ");
@@ -486,12 +498,25 @@ void UPjcSubsystem::Deinitialize() {
 #endif
 	UPackage::PackageDirtyStateChangedEvent.Remove(PackageDirtyHandle);
 	PackagesDirty.Reset();
+	SettingsScanned.Reset();
 
 	Super::Deinitialize();
 }
 
 const FPjcProjectChanges& UPjcSubsystem::GetChangesSinceScan() {
 	return ProjectChanges;
+}
+
+bool UPjcSubsystem::HasSettingsChanges() {
+	if (!LastScan.IsValid()) return false;
+
+	for (const auto& Scanned : SettingsScanned) {
+		const UObject* Now = Scanned->GetClass()->GetDefaultObject();
+		for (TFieldIterator<FProperty> It {Scanned->GetClass()}; It; ++It) {
+			if (It->HasAnyPropertyFlags(CPF_Config) && !It->Identical_InContainer(Now, Scanned.Get())) return true;
+		}
+	}
+	return false;
 }
 
 bool UPjcSubsystem::HasUnsavedAssets() {
@@ -686,6 +711,7 @@ bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 	PjcScanStep(EPjcScanStep::Registry);
 	PjcScanFound(EPjcScanStep::Registry, TEXT("ready"));
 	PjcPruneMarkedUnused();
+	TArray<TStrongObjectPtr<UObject>> Settings = PjcCopySettings();
 	PjcExclusionClassPaths.Reset();
 	PjcExclusionClassNames.Reset();
 
@@ -1026,6 +1052,7 @@ bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 	Result.Time = FDateTime::UtcNow();
 	Result.Seconds = FPlatformTime::Seconds() - StartTime;
 	LastScan = MoveTemp(Result);
+	SettingsScanned = MoveTemp(Settings);
 	ProjectChanges = FPjcProjectChanges {};
 
 	ScanFinished.Broadcast();
@@ -1038,6 +1065,7 @@ bool UPjcSubsystem::ApplyExclusionsInPlace() {
 
 	ReadSavedFiles();
 
+	SettingsScanned = PjcCopySettings();
 	// the rules changed: excluded classes and their subclasses are found again
 	PjcExclusionClassPaths.Reset();
 	PjcExclusionClassNames.Reset();
