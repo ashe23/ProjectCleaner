@@ -3406,6 +3406,20 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FSt
 	return NumDeleted;
 }
 
+bool UPjcSubsystem::DeleteFolder(const FString& Folder) {
+	// from the inside out, each folder without its content: a file another program just wrote stops the delete
+	TArray<FString> Inside;
+	IFileManager::Get().FindFilesRecursive(Inside, *Folder, TEXT("*"), false, true);
+	Inside.Sort([](const FString& A, const FString& B) {
+		return A.Len() > B.Len();
+	});
+	Inside.Add(Folder);
+	for (const auto& Path : Inside) {
+		if (!IFileManager::Get().DeleteDirectory(*Path, false, false)) return false;
+	}
+	return !IFileManager::Get().DirectoryExists(*Folder);
+}
+
 int32 UPjcSubsystem::DeleteFolders(const TArray<FString>& Folders) {
 	int32 NumDeleted = 0;
 	for (const auto& Folder : Folders) {
@@ -3415,7 +3429,7 @@ int32 UPjcSubsystem::DeleteFolders(const TArray<FString>& Folders) {
 			GetModuleAssetRegistry().Get().RemovePath(PathConvertToRelative(Folder));
 			continue;
 		}
-		if (!FolderIsEmpty(Folder) || !IFileManager::Get().DeleteDirectory(*Folder, true, true)) {
+		if (!FolderIsEmpty(Folder) || !DeleteFolder(Folder)) {
 			UE_LOG(LogProjectCleaner, Error, TEXT("Failed to delete folder: %s"), *Folder);
 			continue;
 		}
@@ -3449,7 +3463,7 @@ bool UPjcSubsystem::DeleteFoldersEmpty(const bool bShowSlowTask, const bool bSho
 	for (const auto& Folder : FoldersEmpty) {
 		SlowTask.EnterProgressFrame(1.0f, FText::FromString(Folder));
 
-		if (!IFileManager::Get().DeleteDirectory(*Folder, true, true)) {
+		if (!DeleteFolder(Folder)) {
 			bErrors = true;
 			UE_LOG(LogProjectCleaner, Error, TEXT("Failed to delete folder: %s"), *Folder);
 			continue;

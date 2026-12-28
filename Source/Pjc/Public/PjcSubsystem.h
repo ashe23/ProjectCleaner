@@ -362,6 +362,9 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// Deletes empty folders and removes them from the asset registry paths. Returns how many are gone
 	static int32 DeleteFolders(const TArray<FString>& Folders);
 
+	// Deletes a folder that holds only folders. False when a file is in it: nothing with a file goes
+	static bool DeleteFolder(const FString& Folder);
+
 	// Delete all external files in project. This does not delete excluded files.
 	// @param bShowSlowTask bool
 	// @param bShowEditorNotification bool
