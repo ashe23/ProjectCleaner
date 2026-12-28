@@ -1191,7 +1191,7 @@ const TSet<FName>& UPjcSubsystem::GetLastCleanupBlocked() {
 FString UPjcSubsystem::GetUsageReasonText(const FPjcAssetUsage& Usage) {
 	switch (Usage.Reason) {
 		case EPjcUsageReason::Primary :			 return Usage.Detail.IsEmpty() ? TEXT("Primary asset") : TEXT("Primary asset ") + Usage.Detail;
-		case EPjcUsageReason::PrimaryClass :	 return TEXT("Primary class that Asset Manager did not register");
+		case EPjcUsageReason::PrimaryClass :	 return TEXT("Unregistered primary class");
 		case EPjcUsageReason::EngineReferenced : return TEXT("Used by engine or plugins");
 		case EPjcUsageReason::Indirect :		 return TEXT("Named in ") + Usage.Detail;
 		case EPjcUsageReason::Excluded :		 return Usage.Detail.IsEmpty() ? TEXT("Excluded") : Usage.Detail;
@@ -1206,7 +1206,7 @@ FString UPjcSubsystem::GetUsageReasonText(const FPjcAssetUsage& Usage) {
 			return (FolderIsExternal(Usage.Detail) ? TEXT("Placed in ") : TEXT("Referenced by ")) + FPackageName::GetShortName(Usage.Parent);
 		case EPjcUsageReason::FolderLabel :			return TEXT("In folder of label ") + FPackageName::GetShortName(Usage.Parent);
 		case EPjcUsageReason::CookPackaged :		return TEXT("Packaged by last cook (") + Usage.Detail + TEXT(")");
-		case EPjcUsageReason::GameplayCueNotFired : return TEXT("GameplayCue notify that nothing fires (") + Usage.Detail + TEXT(")");
+		case EPjcUsageReason::GameplayCueNotFired : return TEXT("GameplayCue notify, never triggered (") + Usage.Detail + TEXT(")");
 		case EPjcUsageReason::Cinematic :			return Usage.Detail;
 		case EPjcUsageReason::Splash :				return TEXT("Splash content");
 		case EPjcUsageReason::EditorSource :		return TEXT("Named in editor code, ") + Usage.Detail;
@@ -2919,7 +2919,7 @@ bool UPjcSubsystem::DeleteAssetsUnused(const bool bShowSlowTask, const bool bSho
 	GetAssetsUnused(AssetsUnused);
 
 	if (AssetsUnused.Num() == 0) {
-		UE_LOG(LogProjectCleaner, Display, TEXT("The project currently contains no unused assets, thus there are no items to delete."));
+		UE_LOG(LogProjectCleaner, Display, TEXT("No unused assets to delete."));
 		return true;
 	}
 
@@ -2928,16 +2928,16 @@ bool UPjcSubsystem::DeleteAssetsUnused(const bool bShowSlowTask, const bool bSho
 
 bool UPjcSubsystem::PrepareDelete() {
 	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) {
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Failed to delete unused assets, because AssetRegistry still discovering assets."));
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Please wait until it finished and then try again."));
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while Asset Registry is loading."));
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Try again when it has finished."));
 		return false;
 	}
 
 	if (!CloseAssetEditors()) {
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Failed to delete unused assets because some editor windows are still open."));
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while asset editors are open."));
 		// clang-format off
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Please try again, check the Output Log for reasons why certain windows haven't closed, ")
-			TEXT("or try to manually close all editor windows."));
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Close all asset editors and try again. ")
+			TEXT("See the Output Log for details."));
 		// clang-format on
 		return false;
 	}
@@ -2945,8 +2945,8 @@ bool UPjcSubsystem::PrepareDelete() {
 	// unsaved edits could reference assets that look unused on disk. Commandlets have no user edits, packages there
 	// only get dirty when loading updates them (e.g. Niagara systems after redirector fixup) and nobody can answer a prompt
 	if (!IsRunningCommandlet() && !FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Failed to delete unused assets because project contains unsaved assets."));
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Please save those assets and then try again. Check the Output Log for more information"));
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while the project has unsaved assets."));
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Save them and try again. See the Output Log for details"));
 		return false;
 	}
 
@@ -3153,7 +3153,7 @@ bool UPjcSubsystem::DeleteAssets(
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
-		UE_LOG(LogProjectCleaner, Error, TEXT("There were some errors while deleting assets. Please check the Output Log for more information."));
+		UE_LOG(LogProjectCleaner, Error, TEXT("Some assets could not be deleted. See the Output Log."));
 	}
 
 	if (bShowEditorNotification && GEditor) {
@@ -3288,7 +3288,7 @@ bool UPjcSubsystem::DeleteFoldersEmpty(const bool bShowSlowTask, const bool bSho
 	GetFoldersEmpty(FoldersEmpty);
 
 	if (FoldersEmpty.Num() == 0) {
-		UE_LOG(LogProjectCleaner, Display, TEXT("The project currently contains no empty folders, thus there are no items to delete."));
+		UE_LOG(LogProjectCleaner, Display, TEXT("No empty folders to delete."));
 		return true;
 	}
 
@@ -3324,7 +3324,7 @@ bool UPjcSubsystem::DeleteFoldersEmpty(const bool bShowSlowTask, const bool bSho
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
-		UE_LOG(LogProjectCleaner, Error, TEXT("Failed to delete some folders. Please check the Output Log for more information"));
+		UE_LOG(LogProjectCleaner, Error, TEXT("Some folders could not be deleted. See the Output Log"));
 	}
 
 	if (bShowEditorNotification && GEditor) {
@@ -3344,7 +3344,7 @@ bool UPjcSubsystem::DeleteFilesExternal(const bool bShowSlowTask, const bool bSh
 	GetFilesExternalFiltered(FilesExternalFiltered);
 
 	if (FilesExternalFiltered.Num() == 0) {
-		UE_LOG(LogProjectCleaner, Display, TEXT("The project currently contains no external files, thus there are no items to delete."));
+		UE_LOG(LogProjectCleaner, Display, TEXT("No external files to delete."));
 		return true;
 	}
 
@@ -3370,7 +3370,7 @@ bool UPjcSubsystem::DeleteFilesExternal(const bool bShowSlowTask, const bool bSh
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
-		UE_LOG(LogProjectCleaner, Error, TEXT("Failed to delete some files. Please check the Output Log for more information"));
+		UE_LOG(LogProjectCleaner, Error, TEXT("Some files could not be deleted. See the Output Log"));
 	}
 
 	if (bShowEditorNotification && GEditor) {
@@ -3387,7 +3387,7 @@ bool UPjcSubsystem::DeleteFilesExternal(const bool bShowSlowTask, const bool bSh
 
 bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bShowEditorNotification) {
 	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) {
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Failed to delete corrupted files, because AssetRegistry still discovering assets."));
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete corrupted files while Asset Registry is loading."));
 		return false;
 	}
 
@@ -3395,7 +3395,7 @@ bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bS
 	GetFilesCorrupted(FilesCorrupted);
 
 	if (FilesCorrupted.Num() == 0) {
-		UE_LOG(LogProjectCleaner, Display, TEXT("The project currently contains no corrupted files, thus there are no items to delete."));
+		UE_LOG(LogProjectCleaner, Display, TEXT("No corrupted files to delete."));
 		return true;
 	}
 
@@ -3421,7 +3421,7 @@ bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bS
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
-		UE_LOG(LogProjectCleaner, Error, TEXT("Failed to delete some files. Please check the Output Log for more information"));
+		UE_LOG(LogProjectCleaner, Error, TEXT("Some files could not be deleted. See the Output Log"));
 	}
 
 	if (bShowEditorNotification && GEditor) {
@@ -3585,7 +3585,7 @@ void UPjcSubsystem::GetRedirectorsNeededOutside(
 				&& !PathIsInsideProject(Referencer.ToString());
 		});
 		if (Outside) {
-			OutUsedOutside.Add(Package, FString::Printf(TEXT("Used by %s, which the scan leaves out"), *Outside->ToString()));
+			OutUsedOutside.Add(Package, FString::Printf(TEXT("Used by %s, not scanned"), *Outside->ToString()));
 		}
 	}
 #if ENGINE_MAJOR_VERSION < 5
@@ -3798,11 +3798,11 @@ FString UPjcSubsystem::GetRedirectorDeleteBlock(const FName Package, FString& Ou
 	const FSourceControlStatePtr State = Provider.GetState(FPaths::ConvertRelativePathToFull(Filename), EStateCacheUsage::ForceUpdate);
 	if (!State.IsValid()) return FString {};
 	if (State->IsCheckedOutOther()) {
-		OutHint = TEXT("Fix it when they are done");
+		OutHint = TEXT("Fix again after it is checked in");
 		return TEXT("Checked out by someone else");
 	}
 	if (State->IsSourceControlled() && !State->IsCurrent()) {
-		OutHint = TEXT("Get the latest first");
+		OutHint = TEXT("Sync to latest revision, then fix again");
 		return TEXT("Not at the latest revision");
 	}
 	return FString {};
@@ -3863,7 +3863,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 	// every referencer must be known before a redirector goes
 	if (AssetRegistry.IsLoadingAssets()) {
 		for (const auto& Redirector : InRedirectors) {
-			Keep(Redirector.PackageName, TEXT("Asset Registry is still loading"), TEXT("Fix again when it is done"));
+			Keep(Redirector.PackageName, TEXT("Asset Registry is still loading"), TEXT("Fix again when it has finished"));
 		}
 		return Result;
 	}
@@ -3881,7 +3881,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		GetRedirectorsNeededOutside(Redirectors, NamedInFiles, UsedOutside);
 		Redirectors.RemoveAll([&](const FAssetData& Redirector) {
 			if (const FString* Why = UsedOutside.Find(Redirector.PackageName)) {
-				Keep(Redirector.PackageName, *Why, TEXT("Fix cannot resave that content. Keep the redirector, or scan that content too"));
+				Keep(Redirector.PackageName, *Why, TEXT("This content cannot be resaved. Keep the redirector or include the content in the scan"));
 				return true;
 			}
 			if (const FString* Why = NamedInFiles.Find(Redirector.PackageName)) {
@@ -3889,7 +3889,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 					Redirected.Add(Redirector.PackageName);
 					return false;
 				}
-				Keep(Redirector.PackageName, *Why, TEXT("Deleting it breaks that file. Fix it with the redirect option on"));
+				Keep(Redirector.PackageName, *Why, TEXT("Deleting it breaks this file. Turn on the redirect option and fix again"));
 				return true;
 			}
 			return false;
@@ -4080,11 +4080,11 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		}
 		if (User && !GetFinalDestination(RedirectorObject) && !Options.bClearBroken) {
 			const FString Missing = FString::Printf(TEXT("Its target is missing and %s uses it"), *UserName);
-			Keep(PackageName, Missing, TEXT("Repair it. Point it to another asset, or clear the references"));
+			Keep(PackageName, Missing, TEXT("Repair it. Set another target or clear the references"));
 		}
 		else if (NotResaved.Num() > 0) {
 			const FString Why = TEXT("Not resaved: ") + FString::Join(NotResaved, TEXT(", "));
-			const TCHAR* Hint = bRevisionControl ? TEXT("Get the latest or wait for the checkout to end, then fix again")
+			const TCHAR* Hint = bRevisionControl ? TEXT("Sync to latest or wait until it is checked in, then fix again")
 												 : (bReadOnly ? TEXT("Check it out, then fix again") : TEXT("See the Output Log"));
 			Keep(PackageName, Why, Hint);
 			if (bRevisionControl) Result.KeptRevisionControl.Add(PackageName);
@@ -4934,11 +4934,11 @@ bool UPjcSubsystem::ProjectHasVersionControl() {
 }
 
 FString UPjcSubsystem::GetDeleteWarning() {
-	FString Warning = TEXT("Project Cleaner cannot restore deleted files. ")
-		TEXT("Save your work to version control (Git, Perforce, ...) or back up the project folder.");
+	FString Warning
+		= TEXT("Project Cleaner cannot restore deleted files. ") TEXT("Use version control (Git, Perforce, ...) or back up the project folder.");
 
 	if (!ProjectHasVersionControl()) {
-		Warning += TEXT("\n\nNo version control found for this project. Copy the project folder to a safe place before you delete.");
+		Warning += TEXT("\n\nNo version control found for this project. Back up the project folder first.");
 	}
 
 	return Warning;
