@@ -512,6 +512,12 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static bool FileIsUsedByProject(const FString& InFile);
 	static void GetFoldersUsedByProject(TArray<FString>& Folders);
 	static void GetSourceAndConfigWords(TSet<FString>& Words);
+	// Words of a text: letters, digits, "_" and "-"
+	static void GetWords(const FString& Text, TArray<FString>& Words);
+	// A file name of more than one word, e.g. "My Icon", is in source or config. Words: all of source and config
+	static bool FileNameIsInText(const FString& Name, const TSet<FString>& Words);
+	// Media source asset that plays the file, or a sequence of images in its folder. None when there is none
+	static FName GetMediaSource(const FString& InFile);
 	// Dotted names in source and config files (e.g. GameplayCue.Weapon.Fire), leaving out the config sections that define gameplay tags
 	static void GetSourceAndConfigTagNames(TSet<FName>& Names);
 	// Folders the GameplayCue manager finds notifies in: GameplayCueNotifyPaths in the game config, folders game feature

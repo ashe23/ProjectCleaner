@@ -84,6 +84,8 @@ namespace
 		TOptional<TArray<FString>> PlatformsCookAll;
 		TOptional<TArray<FString>> FoldersUsedByProject;
 		TOptional<TSet<FString>> SourceAndConfigWords;
+		TOptional<TSet<FString>> FileNamesInText;
+		TOptional<TMap<FString, FName>> MediaPaths;
 		TOptional<TArray<FString>> RootPaths;
 
 		void Reset() {
@@ -100,6 +102,8 @@ namespace
 			PlatformsCookAll.Reset();
 			FoldersUsedByProject.Reset();
 			SourceAndConfigWords.Reset();
+			FileNamesInText.Reset();
+			MediaPaths.Reset();
 			RootPaths.Reset();
 		}
 	};
@@ -4576,7 +4580,9 @@ FString UPjcSubsystem::GetFileKeptReason(const FString& InFile) {
 	const bool bStaged = Folders.ContainsByPredicate([&File](const FString& Folder) {
 		return File.StartsWith(Folder + TEXT("/"));
 	});
-	return bStaged ? TEXT("Staged folder") : TEXT("Named in source or config");
+	if (bStaged) return TEXT("Staged folder");
+
+	return GetMediaSource(File).IsNone() ? TEXT("Named in source or config") : TEXT("Used by a media source");
 }
 
 bool UPjcSubsystem::FileIsUsedByProject(const FString& InFile) {
@@ -4615,7 +4621,114 @@ bool UPjcSubsystem::FileIsUsedByProject(const FString& InFile) {
 	}
 	const TSet<FString>& Words = ScanCache.Depth > 0 ? ScanCache.SourceAndConfigWords.GetValue() : WordsLocal;
 
-	return Words.Contains(FPaths::GetBaseFilename(File));
+	const FString Name = FPaths::GetBaseFilename(File);
+	return Words.Contains(Name) || FileNameIsInText(Name, Words) || !GetMediaSource(File).IsNone();
+}
+
+bool UPjcSubsystem::FileNameIsInText(const FString& Name, const TSet<FString>& Words) {
+	// "My Icon" or "Font.v2": more than one word. Files are searched only for names whose every word is in them
+	const auto IsCandidate = [&Words](const FString& Each) {
+		TArray<FString> Parts;
+		GetWords(Each, Parts);
+		return Parts.Num() > 0 && !(Parts.Num() == 1 && Parts[0].Len() == Each.Len()) && !Parts.ContainsByPredicate([&Words](const FString& Part) {
+			return !Words.Contains(Part);
+		});
+	};
+	if (!IsCandidate(Name)) return false;
+
+	const auto Search = [](TSet<FString> Names, TSet<FString>& Found) {
+		TSet<FString> Files;
+		GetSourceAndConfigFiles(Files);
+		FString Content;
+		for (const auto& File : Files) {
+			if (Names.Num() == 0) break;
+
+			Content.Reset();
+			if (!FFileHelper::LoadFileToString(Content, *File)) continue;
+
+			for (auto It = Names.CreateIterator(); It; ++It) {
+				if (!Content.Contains(*It)) continue;
+
+				Found.Add(*It);
+				It.RemoveCurrent();
+			}
+		}
+	};
+	TSet<FString> Local;
+	if (ScanCache.Depth == 0) {
+		Search({Name}, Local);
+		return Local.Contains(Name);
+	}
+	// in a scan: every such name of the project in one pass over the files
+	if (!ScanCache.FileNamesInText.IsSet()) {
+		TArray<FString> External;
+		GetFilesExternalAll(External);
+		TSet<FString> Names;
+		for (const auto& File : External) {
+			const FString Each = FPaths::GetBaseFilename(File);
+			if (IsCandidate(Each)) Names.Add(Each);
+		}
+		ScanCache.FileNamesInText.Emplace();
+		Search(MoveTemp(Names), ScanCache.FileNamesInText.GetValue());
+	}
+	return ScanCache.FileNamesInText.GetValue().Contains(Name);
+}
+
+FName UPjcSubsystem::GetMediaSource(const FString& InFile) {
+	TMap<FString, FName> Local;
+	TMap<FString, FName>& Paths = ScanCache.Depth > 0 && ScanCache.MediaPaths.IsSet() ? ScanCache.MediaPaths.GetValue() : Local;
+	if (ScanCache.Depth == 0 || !ScanCache.MediaPaths.IsSet()) {
+		// a File Media Source has a file, an Img Media Source a folder of images
+		UClass* MediaSource = FindObject<UClass>(nullptr, TEXT("/Script/MediaAssets.BaseMediaSource"));
+		TArray<FAssetData> Assets;
+		if (MediaSource) {
+			FARFilter Filter;
+			PjcShim::AddFilterClass(Filter, MediaSource);
+			Filter.bRecursiveClasses = true;
+			GetModuleAssetRegistry().Get().GetAssets(Filter, Assets);
+		}
+		for (const auto& Asset : Assets) {
+			const UObject* Source = Asset.GetAsset();
+			if (!Source) continue;
+
+			FString Path;
+			if (const FStrProperty* File = FindFProperty<FStrProperty>(Source->GetClass(), TEXT("FilePath"))) {
+				Path = File->GetPropertyValue_InContainer(Source);
+			}
+			else if (const FStructProperty* Folder = FindFProperty<FStructProperty>(Source->GetClass(), TEXT("SequencePath"))) {
+				if (Folder->Struct->GetFName() == TEXT("DirectoryPath")) Path = Folder->ContainerPtrToValuePtr<FDirectoryPath>(Source)->Path;
+			}
+			Path.ReplaceInline(TEXT("{project_dir}"), *FPaths::ProjectDir());
+			if (Path.IsEmpty()) continue;
+
+			// "./" is the Content folder; image sequences of UE5 start at the project folder
+			const bool bRelative = FPaths::IsRelative(Path) && !Path.StartsWith(TEXT(".."));
+			if (bRelative) Path.RemoveFromStart(TEXT("./"));
+			for (const FString& Base : {FPaths::ProjectContentDir(), FPaths::ProjectDir()}) {
+				Paths.Add(PathNormalize(FPaths::ConvertRelativePathToFull(bRelative ? Base / Path : Path)), Asset.PackageName);
+			}
+		}
+		if (ScanCache.Depth > 0) ScanCache.MediaPaths = Paths;
+	}
+	const FString File = PathNormalize(InFile);
+	if (const FName* Found = Paths.Find(File)) return *Found;
+
+	const FName* Sequence = Paths.Find(FPaths::GetPath(File));
+	return Sequence ? *Sequence : NAME_None;
+}
+
+void UPjcSubsystem::GetWords(const FString& Text, TArray<FString>& Words) {
+	int32 Start = INDEX_NONE;
+	for (int32 i = 0; i <= Text.Len(); ++i) {
+		const bool bWordChar = i < Text.Len() && (FChar::IsAlnum(Text[i]) || Text[i] == TCHAR('_') || Text[i] == TCHAR('-'));
+		if (bWordChar && Start == INDEX_NONE) {
+			Start = i;
+		}
+		else if (!bWordChar && Start != INDEX_NONE) {
+			Words.Add(Text.Mid(Start, i - Start));
+			Start = INDEX_NONE;
+		}
+	}
 }
 
 void UPjcSubsystem::GetFoldersUsedByProject(TArray<FString>& Folders) {
@@ -4660,17 +4773,9 @@ void UPjcSubsystem::GetSourceAndConfigWords(TSet<FString>& Words) {
 		Content.Reset();
 		if (!FFileHelper::LoadFileToString(Content, *File)) continue;
 
-		int32 Start = INDEX_NONE;
-		for (int32 i = 0; i <= Content.Len(); ++i) {
-			const bool bWordChar = i < Content.Len() && (FChar::IsAlnum(Content[i]) || Content[i] == TCHAR('_') || Content[i] == TCHAR('-'));
-			if (bWordChar && Start == INDEX_NONE) {
-				Start = i;
-			}
-			else if (!bWordChar && Start != INDEX_NONE) {
-				Words.Add(Content.Mid(Start, i - Start));
-				Start = INDEX_NONE;
-			}
-		}
+		TArray<FString> InFile;
+		GetWords(Content, InFile);
+		Words.Append(InFile);
 	}
 }
 
