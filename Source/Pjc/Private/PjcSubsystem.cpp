@@ -4418,22 +4418,15 @@ FString UPjcSubsystem::PathConvertToObjectPath(const FString& InPath) {
 	}
 
 	FString ObjectPath = FPackageName::ExportTextPathToObjectPath(InPath);
-	ObjectPath.RemoveFromEnd(TEXT("_C"));	// we should remove _C prefix if its blueprint asset
-
 	if (!PathIsInsideProject(ObjectPath)) return {};
 
-	TArray<FString> Parts;
-	ObjectPath.ParseIntoArray(Parts, TEXT("/"), true);
+	FString Left;
+	FString Right;
+	if (!FPaths::GetCleanFilename(ObjectPath).Split(TEXT("."), &Left, &Right) || Left.IsEmpty()) return {};
+	if (Left.Equals(Right)) return ObjectPath;
 
-	if (Parts.Num() > 0) {
-		FString Left;
-		FString Right;
-		Parts.Last().Split(TEXT("."), &Left, &Right);
-
-		if (!Left.IsEmpty() && !Right.IsEmpty() && Left.Equals(*Right)) {
-			return ObjectPath;
-		}
-	}
+	// the class of a blueprint. Second: the name of an asset can end in _C too
+	if (Right.Equals(Left + TEXT("_C"))) return ObjectPath.LeftChop(2);
 
 	return {};
 }
