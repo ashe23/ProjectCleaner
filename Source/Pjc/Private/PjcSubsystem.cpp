@@ -668,9 +668,9 @@ bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 	for (const auto& Asset : Result.Assets) {
 		Folders.Add(Asset.PackagePath);
 	}
-	const FString NumAssets = PjcFormat::Count(Result.Assets.Num());
+	const FString NumAssets = PjcFormat::Plural(Result.Assets.Num(), TEXT("asset"));
 	if (PjcScanProgress) PjcScanProgress->NumAssets = Result.Assets.Num();
-	PjcScanFound(EPjcScanStep::Assets, FString::Printf(TEXT("%s assets \u00B7 %s folders"), *NumAssets, *PjcFormat::Count(Folders.Num())));
+	PjcScanFound(EPjcScanStep::Assets, FString::Printf(TEXT("%s \u00B7 %s"), *NumAssets, *PjcFormat::Plural(Folders.Num(), TEXT("folder"))));
 	if (IsCanceled()) return false;
 
 	GetAssetsUsage(Result.Usage, bShowSlowTask);
@@ -1273,7 +1273,7 @@ void UPjcSubsystem::ComputeAssetsUsed(
 	for (const auto& Asset : AssetsIndirect) {
 		PackagesNamed.Add(Asset.PackageName);
 	}
-	PjcScanFound(EPjcScanStep::SourceConfig, PjcFormat::Count(PackagesNamed.Num()) + TEXT(" assets named"));
+	PjcScanFound(EPjcScanStep::SourceConfig, PjcFormat::Plural(PackagesNamed.Num(), TEXT("asset")) + TEXT(" named"));
 	PjcScanStep(EPjcScanStep::Rules);
 	GetAssetsExcluded(AssetsExcluded, bShowSlowTask);
 	GetClassNamesPrimary(ClassNamesPrimary);
@@ -3069,7 +3069,7 @@ bool UPjcSubsystem::DeleteAssets(
 
 		NumAssetsDeleted += BucketDelete(LoadedAssets);
 		const FString DeletedText = PjcFormat::Count(NumAssetsDeleted);
-		const FString ProgressMsg = FString::Printf(TEXT("Deleted %s of %s assets"), *DeletedText, *PjcFormat::Count(NumAssetsTotal));
+		const FString ProgressMsg = FString::Printf(TEXT("Deleted %s of %s"), *DeletedText, *PjcFormat::Plural(NumAssetsTotal, TEXT("asset")));
 		const int32 ProgressWork = FMath::Min(Bucket.Num(), NumAssetsTotal - NumProgress);
 		NumProgress += ProgressWork;
 		SlowTask.EnterProgressFrame(ProgressWork, FText::FromString(ProgressMsg));
@@ -3149,7 +3149,8 @@ bool UPjcSubsystem::DeleteAssets(
 	}
 	NumAssetsDeleted = AssetsDone.Num() - NumAssetsRemaining;
 
-	const FString Msg = FString::Printf(TEXT("Deleted %s of %s assets"), *PjcFormat::Count(NumAssetsDeleted), *PjcFormat::Count(NumAssetsTotal));
+	const FString Msg
+		= FString::Printf(TEXT("Deleted %s of %s"), *PjcFormat::Count(NumAssetsDeleted), *PjcFormat::Plural(NumAssetsTotal, TEXT("asset")));
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {

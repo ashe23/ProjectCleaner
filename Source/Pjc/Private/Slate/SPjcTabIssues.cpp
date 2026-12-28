@@ -2213,7 +2213,7 @@ void SPjcTabIssues::AddExcludeEntries(FMenuBuilder& Menu) {
 			ExcludeFiles({}, ExtensionList, {}, TEXT("extension ") + DottedText);
 		}
 	);
-	const FString FoldersText = FString::Printf(TEXT("%s folders"), *PjcFormat::Count(FolderList.Num()));
+	const FString FoldersText = PjcFormat::Plural(FolderList.Num(), TEXT("folder"));
 	const FString FirstFolder = FolderList.Num() == 1 ? FPaths::GetCleanFilename(FolderList[0]) : FString {};
 	const FString ExcludeLabel = FolderList.Num() == 1 ? TEXT("Exclude folder ") + FirstFolder : TEXT("Exclude ") + FoldersText;
 	const FString FolderWhat = FolderList.Num() == 1 ? FolderList[0] : FoldersText;

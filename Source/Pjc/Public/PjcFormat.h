@@ -12,6 +12,11 @@ namespace PjcFormat
 		return FText::AsNumber(Num).ToString();
 	}
 
+	// Count with its word, e.g. 1 asset, 3 assets
+	inline FString Plural(const int64 Num, const FString& One) {
+		return Count(Num) + TEXT(" ") + One + (Num == 1 ? TEXT("") : TEXT("s"));
+	}
+
 	// Size on disk with three significant digits, e.g. 512 B, 10.1 KiB, 425 KiB, 1.07 MiB
 	inline FString Size(const int64 Bytes) {
 		static const TCHAR* Units[] = {TEXT("B"), TEXT("KiB"), TEXT("MiB"), TEXT("GiB"), TEXT("TiB")};

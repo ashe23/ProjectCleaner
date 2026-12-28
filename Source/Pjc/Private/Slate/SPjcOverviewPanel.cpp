@@ -160,7 +160,7 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 		Segment.Value = static_cast<double>(Total.Size);
 		Segment.Color = Color;
 		const FString Sizes = FString::Printf(TEXT("%s \u00B7 %s"), *PjcFormat::Size(Total.Size), *PjcFormat::Percent(Total.Size, All.Size));
-		Segment.ToolTip = PjcWidgets::MakeToolTip(Label, Sizes + TEXT(" \u00B7 ") + PjcFormat::Count(Total.Num) + TEXT(" assets"));
+		Segment.ToolTip = PjcWidgets::MakeToolTip(Label, Sizes + TEXT(" \u00B7 ") + PjcFormat::Plural(Total.Num, TEXT("asset")));
 	};
 	AddSegment(TEXT("Used"), Used, ColorUsed);
 	AddSegment(TEXT("Review"), Overview.Review, ColorReview);
@@ -532,9 +532,9 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 		PjcWidgets::FBarSegment& Segment = Segments.AddDefaulted_GetRef();
 		Segment.Value = static_cast<double>(Total.Size);
 		Segment.Color = Color;
-		const FString NumText = PjcFormat::Count(Total.Num);
+		const FString NumText = PjcFormat::Plural(Total.Num, TEXT("asset"));
 		const FString PercentText = PjcFormat::Percent(Total.Size, AllSize);
-		const FString Sizes = FString::Printf(TEXT("%s assets \u00B7 %s in the editor (%s)"), *NumText, *PjcFormat::Size(Total.Size), *PercentText);
+		const FString Sizes = FString::Printf(TEXT("%s \u00B7 %s in the editor (%s)"), *NumText, *PjcFormat::Size(Total.Size), *PercentText);
 		Segment.ToolTip = PjcWidgets::MakeToolTip(Label, Sizes);
 	};
 	AddSegment(TEXT("Shipped"), Ship.Shipped, ShipColor);
@@ -626,7 +626,7 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 		const int32 NumNotChecked = UPjcSubsystem::GetScanResult().CookCheck.NumNotChecked;
 		const FString NotCheckedCount = PjcFormat::Count(NumNotChecked);
 		const TCHAR* AgreeText = TEXT("No unused assets in this cook. ") TEXT("Only content of this cook is checked.");
-		const FString NotCheckedTip = NotCheckedCount + TEXT(" unused assets have a newer file date than this cook, so they are not checked. ")
+		const FString NotCheckedTip = TEXT("Unused assets with a newer file date than this cook are not checked: ") + NotCheckedCount + TEXT(". ")
 			+ TEXT("Cook the project again to check them.");
 		const FString Agree = NumNotChecked > 0 ? NotCheckedCount + TEXT(" unused changed since the cook") : TEXT("Scan and cook agree");
 		// clang-format off

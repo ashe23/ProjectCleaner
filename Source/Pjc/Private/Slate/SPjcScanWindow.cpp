@@ -189,7 +189,7 @@ void SPjcScanWindow::Construct(const FArguments& InArgs) {
 						[
 							SNew(STextBlock)
 							.Text_Lambda([this]() {
-								const FString Scanned = PjcFormat::Count(UPjcSubsystem::GetScanResult().Assets.Num()) + TEXT(" assets scanned");
+								const FString Scanned = PjcFormat::Plural(UPjcSubsystem::GetScanResult().Assets.Num(), TEXT("asset")) + TEXT(" scanned");
 								const FString Done = bScanned ? Scanned : FString {TEXT("Results of last scan are kept")};
 								return FText::FromString(bFinished ? Done : FString {TEXT("If you cancel, results of last scan are kept")});
 							})

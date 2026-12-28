@@ -391,13 +391,13 @@ FText SPjcSizeMap::GetHoverText() const {
 		const FPjcUnusedFolder& Shown = *Cell.Folder;
 		return FText::FromString(
 			FString::Printf(
-				TEXT("%s\n%s %s of %s \u00B7 %s of %s assets\nClick to open"),
+				TEXT("%s\n%s %s of %s \u00B7 %s of %s\nClick to open"),
 				*Shown.Path,
 				*PjcWidgets::GetSetLabel(Set),
 				*PjcFormat::Size(Shown.Listed.Size),
 				*PjcFormat::Size(Shown.All.Size),
 				*PjcFormat::Count(Shown.Listed.Num),
-				*PjcFormat::Count(Shown.All.Num)
+				*PjcFormat::Plural(Shown.All.Num, TEXT("asset"))
 			)
 		);
 	}

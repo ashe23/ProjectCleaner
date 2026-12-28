@@ -200,11 +200,11 @@ void SPjcScanSettings::Rebuild() {
 	}
 
 	const int32 NumUnregistered = Roots(EPjcUsageReason::PrimaryClass);
-	const FString UnregisteredUsed = FString::Printf(TEXT("%s %s assets used"), *UnregisteredKeep, *PjcFormat::Count(NumUnregistered));
+	const FString UnregisteredUsed = FString::Printf(TEXT("%s %s used"), *UnregisteredKeep, *PjcFormat::Plural(NumUnregistered, TEXT("asset")));
 	const FString UnregisteredMore = NumUnregistered > 0 ? UnregisteredUsed : TEXT("None in last scan");
-	const FString LabelCount = PjcFormat::Count(NumFolderLabelUnused);
+	const FString LabelCount = PjcFormat::Plural(NumFolderLabelUnused, TEXT("asset"));
 	const FString LabelSize = PjcFormat::Size(SizeFolderLabelUnused);
-	const FString LabelText = FString::Printf(TEXT("%s assets in label folders (%s) count as used only when referenced"), *LabelCount, *LabelSize);
+	const FString LabelText = FString::Printf(TEXT("%s in label folders (%s): used only when referenced"), *LabelCount, *LabelSize);
 	const FString LabelUnused = NumFolderLabelUnused > 0 ? LabelText : FString {};
 	const TSharedRef<SVerticalBox> Used = SNew(SVerticalBox);
 	// clang-format off
@@ -868,7 +868,7 @@ void SPjcScanSettings::GetPickerItems(const FName Id, TArray<FPjcPickerItem>& Ou
 			UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPath(FName {*(TEXT("/") + Plugin->GetName())}, PluginAssets, true);
 			FPjcPickerItem& Item = OutItems.AddDefaulted_GetRef();
 			Item.Value = Plugin->GetName();
-			Item.Meta = PjcFormat::Count(PluginAssets.Num()) + TEXT(" assets");
+			Item.Meta = PjcFormat::Plural(PluginAssets.Num(), TEXT("asset"));
 			Item.Sort = PluginAssets.Num();
 		}
 		return;
@@ -890,7 +890,7 @@ void SPjcScanSettings::GetPickerItems(const FName Id, TArray<FPjcPickerItem>& Ou
 			FPjcPickerItem& Item = OutItems.AddDefaulted_GetRef();
 			Item.Value = Pair.Value.Key;
 			Item.Label = FSoftObjectPath {Pair.Value.Key}.GetAssetName();
-			Item.Meta = PjcFormat::Count(Pair.Value.Value) + TEXT(" assets");
+			Item.Meta = PjcFormat::Plural(Pair.Value.Value, TEXT("asset"));
 			Item.Sort = Pair.Value.Value;
 		}
 		OutItems.Sort([](const FPjcPickerItem& A, const FPjcPickerItem& B) {
@@ -917,7 +917,7 @@ void SPjcScanSettings::GetPickerItems(const FName Id, TArray<FPjcPickerItem>& Ou
 		for (const auto& Pair : Folders) {
 			FPjcPickerItem& Item = OutItems.AddDefaulted_GetRef();
 			Item.Value = Pair.Key;
-			Item.Meta = PjcFormat::Count(Pair.Value) + TEXT(" assets");
+			Item.Meta = PjcFormat::Plural(Pair.Value, TEXT("asset"));
 			Item.Sort = Pair.Value;
 		}
 		return;

@@ -281,7 +281,8 @@ namespace PjcActions
 		}
 		if (OutInMemory) *OutInMemory = NumInMemory;
 		if (bAsk) {
-			FString Text = FString::Printf(TEXT("Force deleted %s of %s assets"), *PjcFormat::Count(NumGone), *PjcFormat::Count(Packages.Num()));
+			FString Text
+				= FString::Printf(TEXT("Force deleted %s of %s"), *PjcFormat::Count(NumGone), *PjcFormat::Plural(Packages.Num(), TEXT("asset")));
 			if (NumInMemory > 0) Text += TEXT(". Restart the editor to remove them from the lists");
 			UPjcSubsystem::ShowNotification(Text, NumGone == Packages.Num() ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail, 5.0f);
 		}

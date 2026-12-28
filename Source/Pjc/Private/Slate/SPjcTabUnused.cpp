@@ -1533,11 +1533,11 @@ void SPjcTabUnused::ApplyAssetFilter() {
 	for (const auto& Row : ListRows) {
 		ListSize += Row->Size;
 	}
-	const FString Shown = PjcFormat::Count(NumAssets);
-	const FString Count = NumAssets == FolderRows.Num() ? Shown : Shown + TEXT(" of ") + PjcFormat::Count(FolderRows.Num());
-	ListSummary = FString::Printf(TEXT("\u00B7 %s assets \u00B7 %s"), *Count, *PjcFormat::Size(ListSize));
+	const FString InFolder = PjcFormat::Plural(FolderRows.Num(), TEXT("asset"));
+	const FString Count = NumAssets == FolderRows.Num() ? InFolder : PjcFormat::Count(NumAssets) + TEXT(" of ") + InFolder;
+	ListSummary = FString::Printf(TEXT("\u00B7 %s \u00B7 %s"), *Count, *PjcFormat::Size(ListSize));
 	if (bSource) {
-		ListSummary = FString::Printf(TEXT("\u00B7 %s assets \u00B7 %s places"), *Count, *PjcFormat::Count(ListRows.Num()));
+		ListSummary = FString::Printf(TEXT("\u00B7 %s \u00B7 %s"), *Count, *PjcFormat::Plural(ListRows.Num(), TEXT("place")));
 	}
 
 	const bool bAscending = AssetSortMode == EColumnSortMode::Ascending;
@@ -1631,7 +1631,7 @@ void SPjcTabUnused::RebuildChips() {
 	TArray<FPill> PillsSorted;
 	Pills.GenerateValueArray(PillsSorted);
 	for (auto& Pill : PillsSorted) {
-		Pill.ToolTip = FString::Printf(TEXT("%s assets \u00B7 %s"), *PjcFormat::Count(Pill.Num), *PjcFormat::Size(Pill.Size));
+		Pill.ToolTip = FString::Printf(TEXT("%s \u00B7 %s"), *PjcFormat::Plural(Pill.Num, TEXT("asset")), *PjcFormat::Size(Pill.Size));
 		if (Pill.Num == 0) {
 			Pill.Color = PjcWidgets::GetColor("ProjectCleaner.Color.Muted");
 		}

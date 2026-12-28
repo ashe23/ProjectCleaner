@@ -230,8 +230,8 @@ void SPjcScanBar::ScanProject(const bool bByUser) {
 		}
 		return;
 	}
-	const FString Assets = PjcFormat::Count(UPjcSubsystem::GetScanResult().Assets.Num());
-	const FString Message = FString::Printf(TEXT("Scanned %s assets in %.1f s"), *Assets, FPlatformTime::Seconds() - StartTime);
+	const FString Assets = PjcFormat::Plural(UPjcSubsystem::GetScanResult().Assets.Num(), TEXT("asset"));
+	const FString Message = FString::Printf(TEXT("Scanned %s in %.1f s"), *Assets, FPlatformTime::Seconds() - StartTime);
 	UPjcSubsystem::ShowNotification(Message, SNotificationItem::CS_Success, 3.0f);
 }
 

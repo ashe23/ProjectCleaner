@@ -359,19 +359,19 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 	if (SPjcScanBar::NeedsRescan()) {
 		const bool bSettings = FPjcScanDraft::IsChanged();
 		const TCHAR* What = bSettings ? TEXT("Scan settings changed since last scan") : TEXT("Project changed since last scan");
-		const FString Count = PjcFormat::Count(UPjcSubsystem::GetChangesSinceScan().Num()) + TEXT(" changes \u00B7 results are outdated");
+		const FString Count = PjcFormat::Plural(UPjcSubsystem::GetChangesSinceScan().Num(), TEXT("change")) + TEXT(" \u00B7 results are outdated");
 		const FString Detail = bSettings ? TEXT("results are outdated") : Count;
 		AddCheck(MakeCheck(ECheck::Warn, What, Detail, MakeButton(TEXT("Rescan"), OnScanAgain)));
 	}
 	if (Plan.NumReview > 0) {
-		const FString ReviewTitle = FString::Printf(TEXT("%s assets to review"), *PjcFormat::Count(Plan.NumReview));
+		const FString ReviewTitle = PjcFormat::Plural(Plan.NumReview, TEXT("asset")) + TEXT(" to review");
 		const TCHAR* ReviewDetail = TEXT("Possibly used. Kept until you review them");
 		AddCheck(MakeCheck(ECheck::Info, ReviewTitle, ReviewDetail, MakeButton(TEXT("Review"), OnReview)));
 	}
 	TArray<UPackage*> Dirty;
 	FEditorFileUtils::GetDirtyContentPackages(Dirty);
 	if (Dirty.Num() > 0) {
-		const FString DirtyTitle = FString::Printf(TEXT("%s unsaved assets"), *PjcFormat::Count(Dirty.Num()));
+		const FString DirtyTitle = PjcFormat::Plural(Dirty.Num(), TEXT("unsaved asset"));
 		const TCHAR* DirtyDetail = TEXT("Scan reads assets from disk. Save them and scan again");
 		AddCheck(MakeCheck(ECheck::Warn, DirtyTitle, DirtyDetail, MakeButton(TEXT("Save all and scan"), OnScanAgain)));
 	}
@@ -403,7 +403,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 		AddCheck(MakeCheck(ECheck::None, TEXT("Cook check"), TEXT("Last cook includes almost all assets \u00B7 not compared"), NoExtra));
 	}
 	else if (Cook.NumPackaged > 0) {
-		const FString Packaged = PjcFormat::Count(Cook.NumPackaged) + TEXT(" unused assets were packaged by last cook. They are kept for review");
+		const FString Packaged = TEXT("Last cook includes ") + PjcFormat::Plural(Cook.NumPackaged, TEXT("unused asset")) + TEXT(". Kept for review");
 		AddCheck(MakeCheck(ECheck::Ok, TEXT("Cook check"), Packaged, NoExtra));
 	}
 	else {
@@ -428,8 +428,8 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 			Close();
 			PjcTabs::ShowIssues(PjcTabs::GetMain(), static_cast<uint8>(EPjcIssueCategory::Redirectors));
 		};
-		const FString StayTitle = FString::Printf(TEXT("%s redirectors stay"), *PjcFormat::Count(Plan.NumRedirectorsLeft));
-		const TCHAR* StayDetail = TEXT("Their target assets are kept. You can fix redirectors in Issues");
+		const FString StayTitle = PjcFormat::Plural(Plan.NumRedirectorsLeft, TEXT("redirector")) + TEXT(" kept");
+		const TCHAR* StayDetail = TEXT("Target assets are kept. You can fix redirectors in Issues");
 		AddCheck(MakeCheck(ECheck::Info, StayTitle, StayDetail, MakeButton(TEXT("Issues"), OnRedirectors)));
 	}
 
@@ -668,7 +668,7 @@ void SPjcCleanWindow::Run() {
 	Rebuild();
 
 	// every asset is checked again: one that is used by now is skipped and named
-	SetStep(0, FString::Printf(TEXT("%s assets"), *PjcFormat::Count(Plan.Assets.Num())));
+	SetStep(0, PjcFormat::Plural(Plan.Assets.Num(), TEXT("asset")));
 	TArray<FAssetData> UnusedNow;
 	UPjcSubsystem::GetAssetsUnused(UnusedNow, false);
 	TSet<FName> UnusedPackages;
@@ -781,8 +781,8 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 		// clang-format on
 	};
 	if (CleanResult.bStopped) {
-		const FString Left = PjcFormat::Count(CleanResult.NumLeft);
-		AddNote(TEXT("Stopped after a batch. ") + Left + TEXT(" unused assets are left. Run Clean project again to continue."), true);
+		const FString Left = PjcFormat::Plural(CleanResult.NumLeft, TEXT("unused asset"));
+		AddNote(TEXT("Stopped after a batch. Left: ") + Left + TEXT(". Run Clean project again to continue."), true);
 	}
 	if (CleanResult.Skipped.Num() > 0) {
 		TArray<FString> Names;
@@ -809,8 +809,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 	if (CleanResult.NotDeleted.Num() > 0) {
 		const FString Lines
 			= FString::Join(TArray<FString> {CleanResult.NotDeleted.GetData(), FMath::Min(CleanResult.NotDeleted.Num(), 8)}, TEXT("\n"));
-		const FString Held
-			= FString::Printf(TEXT("%s failed to delete because they are still in use. "), *PjcFormat::Count(CleanResult.NotDeleted.Num()));
+		const FString Held = FString::Printf(TEXT("%s failed to delete, still in use. "), *PjcFormat::Count(CleanResult.NotDeleted.Num()));
 		const TCHAR* Next = TEXT("Close editors that use them and clean again, or use Force delete. Force delete cannot be undone.\n");
 		AddNote(Held + Next + Lines, true);
 	}
@@ -820,7 +819,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 			Names.Add(FPackageName::GetShortName(CleanResult.Broken[Index]));
 		}
 		const FString BrokenText
-			= FString::Printf(TEXT("%s assets reference a deleted asset (Output Log): "), *PjcFormat::Count(CleanResult.Broken.Num()));
+			= FString::Printf(TEXT("References to deleted assets in %s (Output Log): "), *PjcFormat::Plural(CleanResult.Broken.Num(), TEXT("asset")));
 		AddNote(BrokenText + FString::Join(Names, TEXT(", ")), true);
 	}
 	else {

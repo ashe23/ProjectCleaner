@@ -151,7 +151,7 @@ namespace
 	}
 
 	FString PjcInspectorPlural(const int32 Num, const FString& One) {
-		return PjcFormat::Count(Num) + TEXT(" ") + One + (Num == 1 ? TEXT("") : TEXT("s"));
+		return PjcFormat::Plural(Num, One);
 	}
 
 	FString PjcInspectorSteps(const int32 Steps) {
