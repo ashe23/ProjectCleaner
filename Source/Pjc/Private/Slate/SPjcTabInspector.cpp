@@ -419,6 +419,11 @@ void SPjcTabInspector::Inspect(const FName Package) {
 void SPjcTabInspector::OnScanFinished() {
 	RebuildFinder();
 
+	// numbers of assets in the model of the scan before
+	WhatIfUser = INDEX_NONE;
+	RouteRoot = INDEX_NONE;
+	Keepers.Reset();
+
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 	if (!Pending.IsNone() && Result.IsValid()) {
 		const FName Package = Pending;
