@@ -49,4 +49,4 @@ UnrealEditor-Cmd.exe <Project.uproject> -run=Pjc <switches>
 | `-list` | print found items, not only counts |
 | `-report=<file.json>` | write results as json |
 
-UE4 uses `UE4Editor-Cmd.exe`. The exit code is 0 unless something failed; assets kept because something still holds them are warnings.
+UE4 uses `UE4Editor-Cmd.exe`. The exit code is 0 unless something failed; assets kept because something still holds them are warnings. With the engine's Git provider, the exit code can be 1 after a good cleanup: the engine logs normal Git messages as errors.
