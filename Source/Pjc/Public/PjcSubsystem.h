@@ -144,6 +144,9 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// make an asset used (an actor placed in an unsaved level)
 	static bool HasUnsavedAssets();
 
+	// False with -NoDependsGathering: the asset registry has no references then, so used assets look unused
+	static bool KnowsReferences();
+
 	// Closes every asset editor. False when one stays open (the user cancelled its "save changes" prompt)
 	static bool CloseAssetEditors();
 

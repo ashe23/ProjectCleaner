@@ -40,7 +40,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "Internationalization/Regex.h"
+#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
@@ -506,6 +508,14 @@ bool UPjcSubsystem::HasUnsavedAssets() {
 	return bUnsaved;
 }
 
+bool UPjcSubsystem::KnowsReferences() {
+	const TCHAR* CommandLine = FCommandLine::Get();
+	if (!FParse::Param(CommandLine, TEXT("NoDependsGathering")) || FParse::Param(CommandLine, TEXT("ForceDependsGathering"))) return true;
+
+	UE_LOG(LogProjectCleaner, Error, TEXT("The editor runs with -NoDependsGathering and knows no references. Start it without this option"));
+	return false;
+}
+
 bool UPjcSubsystem::CloseAssetEditors() {
 	if (!GEditor) return true;
 
@@ -638,7 +648,7 @@ void UPjcSubsystem::GetAssetsFolderLabelOnly(TArray<FAssetData>& Assets, const b
 }
 
 bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return false;
+	if (GetModuleAssetRegistry().Get().IsLoadingAssets() || !KnowsReferences()) return false;
 
 	const double StartTime = FPlatformTime::Seconds();
 	PjcScanProgress = Progress;
@@ -2963,6 +2973,8 @@ bool UPjcSubsystem::PrepareDelete() {
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Try again when it has finished."));
 		return false;
 	}
+
+	if (!KnowsReferences()) return false;
 
 	if (!CloseAssetEditors()) {
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while asset editors are open."));

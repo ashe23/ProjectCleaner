@@ -153,6 +153,8 @@ int32 UPjcCommandlet::Main(const FString& Params) {
 	//- list
 	//- report=<file.json>
 
+	if (!UPjcSubsystem::KnowsReferences()) return 2;
+
 	// asset discovery can still run in background, every query below needs complete registry
 	UPjcSubsystem::GetModuleAssetRegistry().Get().SearchAllAssets(true);
 

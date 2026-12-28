@@ -215,6 +215,12 @@ void SPjcScanBar::ScanProject(const bool bByUser) {
 		return;
 	}
 
+	if (!UPjcSubsystem::KnowsReferences()) {
+		const TCHAR* NoReferences = TEXT("The editor runs with -NoDependsGathering. Start it without this option");
+		UPjcSubsystem::ShowNotificationWithOutputLog(NoReferences, SNotificationItem::CS_Fail, 8.0f);
+		return;
+	}
+
 	if (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
 		const TCHAR* Unsaved = TEXT("Save all assets before you scan.");
 		UPjcSubsystem::ShowNotificationWithOutputLog(Unsaved, SNotificationItem::CS_Fail, 5.0f);
