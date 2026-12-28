@@ -259,6 +259,8 @@ namespace
 	// grid tiles: the width of each size, and what is under the square thumbnail (strip, name on two lines, class and size)
 	const float PjcUnusedTileWidths[] = {84.0f, 112.0f, 148.0f, 200.0f};
 	const TCHAR* PjcUnusedTileNames[] = {TEXT("Small tiles"), TEXT("Medium tiles"), TEXT("Large tiles"), TEXT("Huge tiles")};
+	// a list narrower than this needs the width of its filters
+	constexpr float PjcUnusedNarrowPane = 760.0f;
 	constexpr float PjcUnusedTileText = 62.0f;
 	constexpr float PjcUnusedTileGap = 8.0f;
 	// room the grid's scrollbar takes from the line
@@ -933,6 +935,11 @@ TSharedRef<SWidget> SPjcTabUnused::MakeViewIcon(const FName Brush) {
 
 TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 	// clang-format off
+	SAssignNew(FolderSearchBox, SSearchBox)
+	.Style(&PjcShim::GetSearchBoxStyle())
+	.HintText(FText::FromString(TEXT("Search folders")))
+	.OnTextChanged(this, &SPjcTabUnused::OnFolderSearchChanged);
+
 	const TSharedRef<SHeaderRow> Header = SNew(SHeaderRow)
 		+ SHeaderRow::Column(PjcUnusedColFolder)
 		.DefaultLabel(FText::FromString(TEXT("Folder")))
@@ -942,6 +949,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 		+ PjcWidgets::MakeColumn(SHeaderRow::Column(PjcUnusedColShare).DefaultLabel_Lambda([this]() { return FText::FromString(PjcWidgets::GetSetLabel(Set)); }),
 			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([this]() { return FText::FromString(TEXT("Share of folder size that is ") + PjcWidgets::GetSetWord(Set)); })))
 		.FixedWidth(128.0f)
+		.ShouldGenerateWidget_Lambda([this]() { return !bNarrow; })
 		.SortMode(this, &SPjcTabUnused::GetFolderSortMode, PjcUnusedColShare)
 		.OnSort(this, &SPjcTabUnused::OnFolderSort)
 		+ PjcWidgets::MakeColumn(SHeaderRow::Column(PjcUnusedColSize).DefaultLabel(FText::FromString(TEXT("Size"))),
@@ -953,6 +961,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 		+ PjcWidgets::MakeColumn(SHeaderRow::Column(PjcUnusedColAssets).DefaultLabel(FText::FromString(TEXT("Assets"))),
 			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([this]() { return FText::FromString(TEXT("Assets ") + PjcWidgets::GetSetWord(Set) + TEXT(" / all assets, including subfolders")); })))
 		.FixedWidth(100.0f)
+		.ShouldGenerateWidget_Lambda([this]() { return !bNarrow; })
 		.HAlignHeader(HAlign_Right)
 		.SortMode(this, &SPjcTabUnused::GetFolderSortMode, PjcUnusedColAssets)
 		.OnSort(this, &SPjcTabUnused::OnFolderSort);
@@ -1009,12 +1018,10 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 					]
 					+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
 					[
-						SNew(SBox).Visibility_Lambda([this]() { return bMapView ? EVisibility::Collapsed : EVisibility::Visible; })
+						SAssignNew(FolderSearchWide, SBox)
+						.Visibility_Lambda([this]() { return bMapView ? EVisibility::Collapsed : EVisibility::Visible; })
 						[
-							SNew(SSearchBox)
-							.Style(&PjcShim::GetSearchBoxStyle())
-							.HintText(FText::FromString(TEXT("Search folders")))
-							.OnTextChanged(this, &SPjcTabUnused::OnFolderSearchChanged)
+							FolderSearchBox.ToSharedRef()
 						]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 0.0f, 0.0f})
@@ -1033,6 +1040,11 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 						]
 					]
 				]
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SAssignNew(FolderSearchNarrow, SBox).Padding(FMargin {8.0f, 0.0f, 8.0f, 6.0f})
+				.Visibility_Lambda([this]() { return bNarrow && !bMapView ? EVisibility::Visible : EVisibility::Collapsed; })
 			]
 			+ SVerticalBox::Slot().FillHeight(1.0f)
 			[
@@ -1327,7 +1339,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeAssetPane() {
 		}
 	});
 
-	return SNew(SBorder)
+	return SAssignNew(AssetPane, SBorder)
 		.BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.GroupBorder")))
 		.Padding(0.0f)
 		[
@@ -1340,10 +1352,11 @@ TSharedRef<SWidget> SPjcTabUnused::MakeAssetPane() {
 			+ SVerticalBox::Slot().FillHeight(1.0f)
 			[
 				SNew(SHorizontalBox)
-				// the class bar next to the list: a class in its color is listed
+				// the class bar next to the list: a class in its color is listed. In a narrow pane Filters shows it
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
 					SNew(SBox).WidthOverride(196.0f)
+					.Visibility_Lambda([this]() { return !bNarrow || bFiltersOpen ? EVisibility::Visible : EVisibility::Collapsed; })
 					[
 						SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder"))).Padding(FMargin {0.0f, 4.0f})
 						[
@@ -1718,6 +1731,22 @@ void SPjcTabUnused::OnAssetSearchChanged(const FText& Text) {
 	ApplyAssetFilter();
 }
 
+void SPjcTabUnused::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) {
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	const float Width = AssetPane.IsValid() ? AssetPane->GetCachedGeometry().GetLocalSize().X : 0.0f;
+	if (Width > 0.0f && (Width < PjcUnusedNarrowPane) != bNarrow) SetNarrow(!bNarrow);
+}
+
+void SPjcTabUnused::SetNarrow(const bool bInNarrow) {
+	bNarrow = bInNarrow;
+	// the folder search gets a row of its own, and the folder names the width of the other columns
+	(bNarrow ? FolderSearchWide : FolderSearchNarrow)->SetContent(SNullWidget::NullWidget);
+	(bNarrow ? FolderSearchNarrow : FolderSearchWide)->SetContent(FolderSearchBox.ToSharedRef());
+	if (TreeView->GetHeaderRow().IsValid()) TreeView->GetHeaderRow()->RefreshColumns();
+	TreeView->RebuildList();
+}
+
 TArray<FName> SPjcTabUnused::GetDefaultColumns() {
 	return {PjcUnusedColName, PjcUnusedColReason, PjcUnusedColClass, PjcUnusedColAssetSize, PjcUnusedColPath};
 }
@@ -2085,9 +2114,24 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 				]
 				+ SWrapBox::Slot().VAlign(VAlign_Center)
 				[
-					SNew(SBox).WidthOverride(240.0f)
+					SNew(SCheckBox)
+					.Style(&PjcShim::GetToggleStyle())
+					.ToolTip(PjcWidgets::MakeToolTip(TEXT("Filters"), TEXT("Shows the filters next to the list")))
+					.Visibility_Lambda([this]() { return bNarrow ? EVisibility::Visible : EVisibility::Collapsed; })
+					.IsChecked_Lambda([this]() { return bFiltersOpen ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+					.OnCheckStateChanged_Lambda([this](const ECheckBoxState State) { bFiltersOpen = State == ECheckBoxState::Checked; })
 					[
-						SNew(SSearchBox)
+						SNew(SBox).Padding(FMargin {8.0f, 3.0f})
+						[
+							SNew(STextBlock).Text(FText::FromString(TEXT("Filters")))
+						]
+					]
+				]
+				+ SWrapBox::Slot().VAlign(VAlign_Center)
+				[
+					SNew(SBox).WidthOverride_Lambda([this]() { return FOptionalSize {bNarrow ? 170.0f : 240.0f}; })
+					[
+						SAssignNew(AssetSearchBox, SSearchBox)
 						.Style(&PjcShim::GetSearchBoxStyle())
 						.HintText_Lambda([this]() { return FText::FromString(TEXT("Search ") + PjcWidgets::GetSetWord(Set) + TEXT(" assets")); })
 						.OnTextChanged(this, &SPjcTabUnused::OnAssetSearchChanged)

@@ -10,6 +10,7 @@
 #include "Widgets/Views/STreeView.h"
 
 class FMenuBuilder;
+class SSearchBox;
 class SPjcSizeMap;
 class FTabManager;
 class SBox;
@@ -68,6 +69,7 @@ class SPjcTabUnused final : public SCompoundWidget
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual ~SPjcTabUnused() override;
 
 	// Shows a folder, e.g. a folder the Overview links to
@@ -172,6 +174,8 @@ class SPjcTabUnused final : public SCompoundWidget
 	FText GetSelectionGroupText() const;
 
 	void SaveViewState() const;
+	// Narrow: too little width for the filters next to the list and for all columns of the folders
+	void SetNarrow(const bool bInNarrow);
 	// How many unused assets go with the asset of a row, for a row that shows
 	void CountGroup(FPjcUnusedAssetRow& Row);
 
@@ -238,6 +242,14 @@ class SPjcTabUnused final : public SCompoundWidget
 	bool bSourceRows = false;
 	bool bSubfolders = true;
 	FString AssetSearch;
+	TSharedPtr<SSearchBox> AssetSearchBox;
+	TSharedPtr<SWidget> AssetPane;
+	bool bNarrow = false;
+	// The filters show in a narrow window
+	bool bFiltersOpen = false;
+	TSharedPtr<SSearchBox> FolderSearchBox;
+	TSharedPtr<SBox> FolderSearchWide;
+	TSharedPtr<SBox> FolderSearchNarrow;
 	FName AssetSortColumn = TEXT("Size");
 	EColumnSortMode::Type AssetSortMode = EColumnSortMode::Descending;
 	TArray<FName> ColumnOrder;
