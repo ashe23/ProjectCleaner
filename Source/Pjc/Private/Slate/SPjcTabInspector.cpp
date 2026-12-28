@@ -143,7 +143,7 @@ namespace
 			case EPjcUsageReason::FolderLabelAsset :
 			case EPjcUsageReason::FolderLabel :			return TEXT("Folder label");
 			case EPjcUsageReason::CookPackaged :		return TEXT("Last cook");
-			case EPjcUsageReason::GameplayCueNotFired : return TEXT("Cue nothing fires");
+			case EPjcUsageReason::GameplayCueNotFired : return TEXT("Cue not triggered");
 			case EPjcUsageReason::EngineContentOnly :	return TEXT("Engine content only");
 			case EPjcUsageReason::FolderInCode :		return TEXT("Folder in code");
 			default :									return TEXT("Root");
@@ -707,7 +707,7 @@ void SPjcTabInspector::RebuildFinderPills(const TMap<EStatusFilter, int32>& Coun
 		{EStatusFilter::Used, TEXT("Used"), TEXT("Used by the game"), TEXT("ProjectCleaner.Color.UsedFill")},
 		{EStatusFilter::EditorOnly, TEXT("Editor only"), TEXT("Used, but only the editor needs it. Clean project keeps it."), TEXT("ProjectCleaner.Color.EditorFill")},
 		{EStatusFilter::Unused, TEXT("Unused"), TEXT("Nothing uses it. Clean project deletes it."), TEXT("ProjectCleaner.Color.UnusedFill")},
-		{EStatusFilter::Review, TEXT("Review"), TEXT("The scan is not sure about it. Clean project keeps it."), TEXT("ProjectCleaner.Color.ReviewFill")},
+		{EStatusFilter::Review, TEXT("Review"), TEXT("Possibly used. Clean project keeps it."), TEXT("ProjectCleaner.Color.ReviewFill")},
 	};
 	// clang-format on
 	FinderPills->ClearChildren();
@@ -751,7 +751,7 @@ void SPjcTabInspector::RebuildFinderPills(const TMap<EStatusFilter, int32>& Coun
 		[
 			PjcWidgets::MakeFilterPill(
 				TEXT("Loaded"),
-				TEXT("Assets the Inspector loaded to read where their references are set. They stay in memory until you unload them or scan again."),
+				TEXT("Assets loaded by the Inspector to read reference locations. They stay in memory until you unload them or scan again."),
 				TEXT("Click to list and unload them"),
 				PjcInspectorColor("ProjectCleaner.Color.Yellow"),
 				NumLoaded,
@@ -970,8 +970,8 @@ TSharedRef<SWidget> SPjcTabInspector::MakeMain() {
 					.Visibility_Lambda([this]() { return NeedRead.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
 					.ToolTip(PjcWidgets::MakeToolTip(
 						TEXT("Show where"),
-						TEXT("Asset Registry knows which assets use which, but not where. ")
-						TEXT("This loads the assets in the visible rows and reads where they set their references. Levels are not loaded."),
+						TEXT("Shows the property that holds each reference. ")
+						TEXT("Loads the assets in the visible rows to read it. Levels are not loaded."),
 						TEXT("Found locations stay until next scan")))
 					.OnClicked_Lambda([this]() {
 						ShowWhere(true);
@@ -1139,7 +1139,7 @@ FString SPjcTabInspector::GetEmptyText() const {
 	if (FocusNode == INDEX_NONE) return FString {};
 	if (IsTreeSearch()) return TEXT("Nothing matches on any level");
 	if (bUses) return TEXT("It uses no other asset");
-	return Model.bRoot[FocusNode] ? TEXT("Nothing uses it. It is a root, kept for its own reason") : TEXT("Nothing uses it");
+	return Model.bRoot[FocusNode] ? TEXT("Root asset. No other asset uses it") : TEXT("Nothing uses it");
 }
 
 TSharedRef<SWidget> SPjcTabInspector::MakeHead() {
@@ -1412,7 +1412,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeToolbar() {
 		[
 			SNew(STextBlock)
 			.Text(FText::FromString(TEXT("Saved asset data")))
-			.ToolTip(PjcWidgets::MakeToolTip(TEXT("Where the answer comes from"), GetBasisText()))
+			.ToolTip(PjcWidgets::MakeToolTip(TEXT("Source of this information"), GetBasisText()))
 			.Font(FPjcStyles::GetFont("Regular", 8))
 			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 		];
@@ -1514,8 +1514,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 	TArray<int32> GoesWith;
 	if (FocusNode == INDEX_NONE || !Model.bScanned[FocusNode]) {
 		const TSharedRef<SWrapBox> Why = Line();
-		Add(Why,
-			PjcInspectorText(TEXT("Not scanned content. Scan does not look inside it and never deletes it"), TEXT("ProjectCleaner.Color.Muted")));
+		Add(Why, PjcInspectorText(TEXT("Not scanned and never deleted"), TEXT("ProjectCleaner.Color.Muted")));
 		Fact(TEXT("WHY USED"), Why);
 	}
 	else if (!Model.bUsed[FocusNode]) {
@@ -1554,19 +1553,19 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 		}
 		const TSharedRef<SWrapBox> Deleted = Line();
 		if (Group.Num() > 0) {
-			Add(Deleted, PjcInspectorText(TEXT("Goes together with")));
+			Add(Deleted, PjcInspectorText(TEXT("Deleted together with")));
 			Add(Deleted, PjcInspectorNumber(PjcFormat::Count(Group.Num())));
 			Add(Deleted, PjcInspectorText(Group.Num() == 1 ? TEXT("other unused asset \u00B7 frees") : TEXT("other unused assets \u00B7 frees")));
 		}
 		else {
-			Add(Deleted, PjcInspectorText(TEXT("Goes alone \u00B7 frees")));
+			Add(Deleted, PjcInspectorText(TEXT("No other assets \u00B7 frees")));
 		}
 		Add(Deleted, PjcInspectorNumber(PjcFormat::Size(Size)));
 		Add(Deleted, ShowButton(Group.Num()));
 		Fact(TEXT("IF DELETED"), Deleted, TEXT("Delete also removes the unused assets that use it, so no reference breaks"));
 		if (const FString* Holder = UPjcSubsystem::GetLastCleanupKept().Find(Focus)) {
 			const TSharedRef<SWrapBox> Failed = Line();
-			Add(Failed, PjcInspectorText(TEXT("Last delete could not remove it. Reason: ") + *Holder, TEXT("ProjectCleaner.Color.Yellow")));
+			Add(Failed, PjcInspectorText(TEXT("Failed to delete. Reason: ") + *Holder, TEXT("ProjectCleaner.Color.Yellow")));
 			Fact(TEXT("LAST DELETE"), Failed);
 		}
 	}
@@ -1681,7 +1680,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 				const TSharedRef<SWrapBox> Free = Line();
 				Add(Free, PjcInspectorText(TEXT("Remove the references in")));
 				for (const int32 User : Users) Add(Free, MakeChip(User));
-				Fact(TEXT("TO FREE IT"), Free, TEXT("What to change so nothing keeps it"));
+				Fact(TEXT("TO FREE IT"), Free, TEXT("References to remove to make it unused"));
 			}
 		}
 
@@ -1752,7 +1751,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 				SNew(STextBlock).Text(FText::FromString(TEXT("Close"))).ColorAndOpacity(PjcInspectorColor("ProjectCleaner.Color.Link"))
 			]);
 		// clang-format on
-		Fact(TEXT("WHAT IF"), If, TEXT("What keeps it, or what becomes unused, if that asset did not use it"));
+		Fact(TEXT("WHAT IF"), If, TEXT("Result if that asset did not use it"));
 	}
 
 	// who keeps the assets of a group
@@ -1767,7 +1766,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 				Add(Keep, PjcInspectorText(TEXT("keeps ") + PjcFormat::Count(Num)));
 			}
 			else {
-				const TCHAR* What = Keeper == FPjcInspectorModel::SeveralRoots ? TEXT("several roots, no single keeper")
+				const TCHAR* What = Keeper == FPjcInspectorModel::SeveralRoots ? TEXT("several roots")
 					: Keeper == -10											   ? TEXT("roots themselves")
 																			   : TEXT("nothing: unused");
 				Add(Keep, PjcInspectorText(FString::Printf(TEXT("%s %s"), What, *PjcFormat::Count(Num)), TEXT("ProjectCleaner.Color.Muted")));
@@ -1786,7 +1785,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 				SNew(STextBlock).Text(FText::FromString(TEXT("Close"))).ColorAndOpacity(PjcInspectorColor("ProjectCleaner.Color.Link"))
 			]);
 		// clang-format on
-		Fact(TEXT("KEPT BY"), Keep, TEXT("Assets that keep the group's assets used"));
+		Fact(TEXT("KEPT BY"), Keep, TEXT("Assets that keep the selected assets used"));
 	}
 
 	if (bDeleteList && GoesWith.Num() > 0) {
@@ -1917,7 +1916,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeRouteMenu() {
 			Menu,
 			EPjcMenuIcon::None,
 			(Now == 1 ? Mark : FString {}) + TEXT("Prefer ") + RootName,
-			TEXT("Uses routes from this root first, for all assets. Click again to forget it"),
+			TEXT("Shows routes from this root first, for all assets. Click again to reset"),
 			[SetPrefer]() {
 				SetPrefer(1);
 			}
@@ -1926,7 +1925,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeRouteMenu() {
 			Menu,
 			EPjcMenuIcon::None,
 			(Now == -1 ? Mark : FString {}) + TEXT("Avoid ") + RootName,
-			TEXT("Uses routes from this root last, for all assets. Click again to forget it"),
+			TEXT("Shows routes from this root last, for all assets. Click again to reset"),
 			[SetPrefer]() {
 				SetPrefer(-1);
 			}
@@ -1935,8 +1934,8 @@ TSharedRef<SWidget> SPjcTabInspector::MakeRouteMenu() {
 			PjcWidgets::AddMenuEntry(
 				Menu,
 				EPjcMenuIcon::Reset,
-				FString::Printf(TEXT("Forget preferred and avoided roots (%d)"), PreferPackages.Num()),
-				TEXT("Routes go back to the scan order"),
+				FString::Printf(TEXT("Reset preferred and avoided roots (%d)"), PreferPackages.Num()),
+				TEXT("Restores default order of routes"),
 				[this]() {
 					PreferPackages.Reset();
 					RouteRoot = INDEX_NONE;
@@ -2577,7 +2576,7 @@ FString SPjcTabInspector::GetWhereText(const FPjcInspectorItem& Item, FString& O
 			case EPjcUsageReason::Localized :		 return TEXT("localized copy");
 			case EPjcUsageReason::FolderLabelAsset : return TEXT("listed by the label");
 			case EPjcUsageReason::FolderLabel :		 return TEXT("in the folder of the label");
-			case EPjcUsageReason::GameplayCue :		 return TEXT("fires the cue");
+			case EPjcUsageReason::GameplayCue :		 return TEXT("triggers the cue");
 			default :								 return PjcInspectorSourceTitle(Item.Link.Via);
 		}
 	}
@@ -2603,8 +2602,8 @@ FString SPjcTabInspector::GetWhereText(const FPjcInspectorItem& Item, FString& O
 	}
 	if (Places.Num() == 0) {
 		OutColor = TEXT("ProjectCleaner.Color.Yellow");
-		OutToolTip = TEXT("Asset Registry says it is used, but no property of the loaded asset holds it. ")
-			TEXT("The reference is saved in the asset's own data");
+		OutToolTip = TEXT("Asset Registry lists this reference, but it was not found in asset properties. ")
+			TEXT("It is stored in custom data of the asset");
 		return TEXT("not in a property");
 	}
 	OutToolTip = TEXT("Where in ") + HolderName + TEXT(":\n") + FString::Join(Places, TEXT("\n"));
@@ -2790,7 +2789,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeCell(const FItemPtr& Item, const FName
 		if (bAsset) {
 			if (Item->Link.Via != EPjcUsageReason::None)
 				return Small(
-					TEXT("kept for"), TEXT("ProjectCleaner.Color.Muted"), true, TEXT("Not a reference. Scan keeps it for the asset it belongs to")
+					TEXT("kept for"), TEXT("ProjectCleaner.Color.Muted"), true, TEXT("Not a reference. Kept together with the asset it belongs to")
 				);
 			return Small(
 				PjcInspectorKindText(Item->Link.Kind), PjcInspectorKindColor(Item->Link.Kind), true, PjcInspectorKindToolTip(Item->Link.Kind)
@@ -2849,7 +2848,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeCell(const FItemPtr& Item, const FName
 	if (Column == PjcInspectorColMeta) {
 		if (bAsset) {
 			if (Item->bCircular)
-				return Small(TEXT("circular"), TEXT("ProjectCleaner.Color.Circular"), false, TEXT("It leads back to an asset above it"));
+				return Small(TEXT("circular"), TEXT("ProjectCleaner.Color.Circular"), false, TEXT("Circular reference to an asset above"));
 
 			const EPjcAssetStatus Status = Result.GetStatus(Package);
 			const bool bScanned = Model.bScanned[Item->Node];
@@ -3088,7 +3087,7 @@ TSharedPtr<SWidget> SPjcTabInspector::OnTreeContextMenu() {
 		PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::None, TEXT("Copy list"), TEXT("Copies their paths"), [Paths]() {
 			PjcInspectorCopy(FString::Join(Paths, TEXT("\n")), PjcInspectorPlural(Paths.Num(), TEXT("path")));
 		});
-		PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::None, TEXT("Who keeps these"), TEXT("Which assets keep them used"), [this, Group]() {
+		PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::None, TEXT("Find what keeps these used"), TEXT("Which assets keep them used"), [this, Group]() {
 			ShowKeepers(Group);
 		});
 		AddToggle();
@@ -3179,7 +3178,7 @@ void SPjcTabInspector::ReadHolders(const TArray<FName>& Holders, const bool bAsk
 		TArray<FPjcDialogPart> Parts;
 		FPjcDialogPart& What = Parts.AddDefaulted_GetRef();
 		What.Note = TEXT("To show where references are set, the editor loads these assets and all their dependencies. ")
-			TEXT("The editor can stop responding for some time.");
+			TEXT("The editor may stop responding for a while.");
 		What.NoteColor = TEXT("ProjectCleaner.Color.Yellow");
 		FPjcDialogPart& List = Parts.AddDefaulted_GetRef();
 		List.Table = FPjcTable::MakePackages(Holders, Sizes, {}, false);
