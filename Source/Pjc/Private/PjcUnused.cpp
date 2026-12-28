@@ -73,6 +73,24 @@ bool FPjcUnusedTree::IsInSet(const FPjcScanResult& Result, const FName Package, 
 	}
 }
 
+namespace
+{
+	// unused: nothing used reaches it (redirectors included, usage has them). Review assets are kept only for review
+	bool PjcGoesWithDelete(const FPjcScanResult& Result, const FName Referencer) {
+		const FPjcAssetUsage* Usage = Result.Usage.Find(Referencer);
+		const bool bReview = Result.Status.Contains(Referencer) && Result.GetStatus(Referencer) == EPjcAssetStatus::Review;
+		return Usage && (!Usage->bUsed || bReview);
+	}
+}	// namespace
+
+bool FPjcUnusedTree::HasDeleteGroup(const FPjcScanResult& Result, const FName Package) {
+	TArray<FName> Referencers;
+	UPjcSubsystem::GetModuleAssetRegistry().Get().GetReferencers(Package, Referencers);
+	return Referencers.ContainsByPredicate([&Result, Package](const FName Referencer) {
+		return Referencer != Package && PjcGoesWithDelete(Result, Referencer);
+	});
+}
+
 void FPjcUnusedTree::GetDeleteGroup(const FPjcScanResult& Result, const TArray<FName>& Packages, TArray<FName>& OutGroup) {
 	OutGroup.Reset();
 
@@ -86,10 +104,7 @@ void FPjcUnusedTree::GetDeleteGroup(const FPjcScanResult& Result, const TArray<F
 		Referencers.Sort(FNameLexicalLess {});
 
 		for (const FName Referencer : Referencers) {
-			// unused: nothing used reaches it (redirectors included, usage has them). Review assets are kept only for review
-			const FPjcAssetUsage* Usage = Result.Usage.Find(Referencer);
-			const bool bReview = Result.Status.Contains(Referencer) && Result.GetStatus(Referencer) == EPjcAssetStatus::Review;
-			if (!Usage || (Usage->bUsed && !bReview) || Seen.Contains(Referencer)) continue;
+			if (Seen.Contains(Referencer) || !PjcGoesWithDelete(Result, Referencer)) continue;
 
 			Seen.Add(Referencer);
 			OutGroup.Add(Referencer);

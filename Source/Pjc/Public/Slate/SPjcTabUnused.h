@@ -171,6 +171,8 @@ class SPjcTabUnused final : public SCompoundWidget
 	FText GetSelectionGroupText() const;
 
 	void SaveViewState() const;
+	// How many unused assets go with the asset of a row, for a row that shows
+	void CountGroup(FPjcUnusedAssetRow& Row);
 
 	// the list as rows or as a grid of tiles, sharing the rows, their order and the selection
 	TSharedPtr<SListView<TSharedPtr<FPjcUnusedAssetRow>>> GetView() const;

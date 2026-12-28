@@ -76,6 +76,9 @@ struct FPjcUnusedTree
 	// the group.
 	static void GetDeleteGroup(const FPjcScanResult& Result, const TArray<FName>& Packages, TArray<FName>& OutGroup);
 
+	// Whether GetDeleteGroup finds any for the package, without following the chain
+	static bool HasDeleteGroup(const FPjcScanResult& Result, const FName Package);
+
 	// Used assets that reference the packages or their delete group: deleting them would break those. Folder labels
 	// are left out, their folder references are not usage (a cook rule).
 	static void GetUsedHolders(const FPjcScanResult& Result, const TArray<FName>& Packages, TArray<FName>& OutHolders);

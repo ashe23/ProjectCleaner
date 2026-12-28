@@ -852,9 +852,10 @@ void SPjcTabUnused::MakeRowReason(const FPjcScanResult& Result, FPjcUnusedAssetR
 		return;
 	}
 	if (Set == EPjcAssetSet::Unused) {
-		const FString Count = PjcFormat::Count(Row.Group);
-		Row.Reason = Row.Group > 0 ? TEXT("Used only by unused \u00B7 +") + Count : TEXT("Nothing uses it");
-		Row.ReasonTip = Row.Group > 0 ? Count + TEXT(" unused assets reference it and are deleted with it") : TEXT("Nothing references it");
+		const FString Only = TEXT("Used only by unused");
+		Row.Reason = Row.Group == 0 ? TEXT("Nothing uses it") : (Row.Group > 0 ? Only + TEXT(" \u00B7 +") + PjcFormat::Count(Row.Group) : Only);
+		const FString Deleted = TEXT("Deleted with it: ") + PjcFormat::Plural(Row.Group, TEXT("unused asset")) + TEXT(" that reference it");
+		Row.ReasonTip = Row.Group == 0 ? TEXT("Nothing references it") : Deleted;
 		return;
 	}
 
@@ -1458,9 +1459,8 @@ void SPjcTabUnused::RefreshAssets() {
 			Row->Group = *Group;
 		}
 		else {
-			TArray<FName> With;
-			FPjcUnusedTree::GetDeleteGroup(Result, {Asset.PackageName}, With);
-			Row->Group = GroupSizes.Add(Asset.PackageName, With.Num());
+			// counted when its row shows: a long chain of unused assets has a group per asset
+			Row->Group = FPjcUnusedTree::HasDeleteGroup(Result, Asset.PackageName) ? INDEX_NONE : 0;
 		}
 		MakeRowReason(Result, *Row);
 		FolderRows.Add(Row);
@@ -1683,7 +1683,18 @@ void SPjcTabUnused::RebuildChips() {
 	ClassBar->SetItems(Items);
 }
 
+void SPjcTabUnused::CountGroup(FPjcUnusedAssetRow& Row) {
+	if (Row.Group != INDEX_NONE) return;
+
+	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
+	TArray<FName> With;
+	FPjcUnusedTree::GetDeleteGroup(Result, {Row.Package}, With);
+	Row.Group = GroupSizes.Add(Row.Package, With.Num());
+	MakeRowReason(Result, Row);
+}
+
 TSharedRef<ITableRow> SPjcTabUnused::OnGenerateAssetRow(FAssetRowPtr Row, const TSharedRef<STableViewBase>& Table) {
+	CountGroup(*Row);
 	// clang-format off
 	return SNew(SPjcUnusedAssetRow, Table)
 		.Row(Row)
@@ -2393,6 +2404,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeTileImage(const FPjcUnusedAssetRow& Row) 
 }
 
 TSharedRef<ITableRow> SPjcTabUnused::OnGenerateAssetTile(FAssetRowPtr Row, const TSharedRef<STableViewBase>& Table) {
+	CountGroup(*Row);
 	// explicit colors: a selected table row turns the foreground dark
 	const FSlateColor Muted {PjcWidgets::GetColor("ProjectCleaner.Color.Muted")};
 	const FLinearColor ColorText = PjcWidgets::GetColor("ProjectCleaner.Color.Text");
