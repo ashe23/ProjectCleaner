@@ -973,7 +973,10 @@ bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 			Result.FilesExternalKeptReasons.Add(MoveTemp(Reason));
 		}
 	}
-	GetFilesCorrupted(Result.FilesCorrupted, bShowSlowTask);
+	TMap<FString, FString> CorruptedKept;
+	FindFilesCorrupted(Result.FilesCorrupted, CorruptedKept, bShowSlowTask);
+	CorruptedKept.GenerateKeyArray(Result.FilesCorruptedKept);
+	CorruptedKept.GenerateValueArray(Result.FilesCorruptedKeptReasons);
 	GetFoldersEmpty(Result.FoldersEmpty);
 	const FString NumExternal = PjcFormat::Count(Result.FilesExternal.Num());
 	const FString NumCorrupted = PjcFormat::Count(Result.FilesCorrupted.Num());
@@ -2823,8 +2826,30 @@ void UPjcSubsystem::GetFilesExternalExcluded(TArray<FString>& Files, const bool 
 	Files.Shrink();
 }
 
+FString UPjcSubsystem::GetFileUnreadableReason(const FString& InFile) {
+	const TUniquePtr<FArchive> Reader {IFileManager::Get().CreateFileReader(*InFile, FILEREAD_Silent)};
+	if (!Reader) return TEXT("Another program uses the file");
+
+	// Git LFS writes this text in the place of a file it did not download
+	const FTCHARToUTF8 Pointer {TEXT("version https://git-lfs")};
+	TArray<uint8> Head;
+	Head.SetNumZeroed(FMath::Min<int64>(Reader->TotalSize(), Pointer.Length()));
+	Reader->Serialize(Head.GetData(), Head.Num());
+	if (Head.Num() == Pointer.Length() && FMemory::Memcmp(Head.GetData(), Pointer.Get(), Head.Num()) == 0) {
+		return TEXT("Git LFS did not download the file");
+	}
+
+	return PjcShim::IsPackageFileNewer(InFile) ? TEXT("Saved by a newer Unreal version") : TEXT("");
+}
+
 void UPjcSubsystem::GetFilesCorrupted(TArray<FString>& Files, const bool bShowSlowTask) {
+	TMap<FString, FString> Kept;
+	FindFilesCorrupted(Files, Kept, bShowSlowTask);
+}
+
+void UPjcSubsystem::FindFilesCorrupted(TArray<FString>& Files, TMap<FString, FString>& OutKept, const bool bShowSlowTask) {
 	Files.Reset();
+	OutKept.Reset();
 
 	// files are corrupted when registry does not know them, so incomplete registry would report every asset
 	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
@@ -2833,7 +2858,7 @@ void UPjcSubsystem::GetFilesCorrupted(TArray<FString>& Files, const bool bShowSl
 	TArray<FString> RootFiles;
 
 	for (const auto& ContentDir : GetProjectContentDirs()) {
-		GetFilesByExt(ContentDir, true, false, PjcConstants::EngineFileExtensions, RootFiles);
+		GetFilesByExt(ContentDir, true, false, PjcConstants::AssetFileExtensions, RootFiles);
 		FileAssets.Append(RootFiles);
 	}
 
@@ -2858,7 +2883,13 @@ void UPjcSubsystem::GetFilesCorrupted(TArray<FString>& Files, const bool bShowSl
 		GetModuleAssetRegistry().Get().GetAssetsByPackageName(PackageName, PackageAssets, true);
 		if (PackageAssets.Num() > 0) continue;
 
-		Files.Emplace(File);
+		const FString Unreadable = GetFileUnreadableReason(File);
+		if (Unreadable.IsEmpty()) {
+			Files.Emplace(File);
+		}
+		else {
+			OutKept.Add(File, Unreadable);
+		}
 	}
 
 	Files.Shrink();

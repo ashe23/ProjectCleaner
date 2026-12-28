@@ -284,6 +284,13 @@ class UPjcSubsystem final : public UEditorSubsystem
 	UFUNCTION(BlueprintCallable, Category = "ProjectCleanerSubsystem|Lib_Path")
 	static void GetFilesCorrupted(TArray<FString>& Files, const bool bShowSlowTask = true);
 
+	// Same, and the asset files that are not broken but cannot be read here, by file with the reason. They are never deleted
+	static void FindFilesCorrupted(TArray<FString>& Files, TMap<FString, FString>& OutKept, const bool bShowSlowTask = true);
+
+	// Why an asset file that is not broken cannot be read: Git LFS did not download it, a newer Unreal version saved it,
+	// another program uses it. Empty for a broken file
+	static FString GetFileUnreadableReason(const FString& InFile);
+
 	// Returns all subfolders in given path
 	// @param InSearchPath FString
 	// @param bSearchRecursive bool

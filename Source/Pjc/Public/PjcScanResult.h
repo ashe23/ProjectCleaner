@@ -175,6 +175,12 @@ struct FPjcScanResult
 	// Asset files the asset registry does not know, absolute paths
 	TArray<FString> FilesCorrupted;
 
+	// Asset files the asset registry does not know either, but that are not broken: cleanup never deletes them
+	TArray<FString> FilesCorruptedKept;
+
+	// Why each of them cannot be read (UPjcSubsystem::GetFileUnreadableReason), same order as FilesCorruptedKept
+	TArray<FString> FilesCorruptedKeptReasons;
+
 	// Empty folders cleanup deletes, absolute paths
 	TArray<FString> FoldersEmpty;
 

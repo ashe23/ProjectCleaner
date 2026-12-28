@@ -91,6 +91,8 @@ namespace PjcShim
 
 	FAssetData GetAssetByObjectPath(const FString& InObjectPath);
 	bool DoesPackageExist(const FString& InPackageName, FString* OutFilename);
+	// Asset file saved by a newer engine than this one, from the versions at its start
+	bool IsPackageFileNewer(const FString& InFile);
 	// Waits for async asset compilation (UE5: textures, meshes, animations, ...) and shader jobs, they hold loaded assets
 	void FinishAssetCompilation();
 	// Drops transient helpers assets keep for themselves while loaded in the editor (UE5 animation data controller).

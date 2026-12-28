@@ -33,7 +33,10 @@ namespace PjcConstants
 	// misc
 	static constexpr int32 BucketSize = 500;
 	static const FName EmptyTagName {TEXT("PjcEmptyTag")};
-	static const TSet<FString> EngineFileExtensions {TEXT("umap"), TEXT("uasset"), TEXT("collection")};
+	static const TSet<FString> AssetFileExtensions {TEXT("umap"), TEXT("uasset")};
+	// files of the engine in a content folder: assets, their data files, collections
+	static const TSet<FString>
+		EngineFileExtensions {TEXT("umap"), TEXT("uasset"), TEXT("uexp"), TEXT("ubulk"), TEXT("uptnl"), TEXT("upayload"), TEXT("collection")};
 	static const TSet<FString> SourceFileExtensions {TEXT("cpp"), TEXT("h"), TEXT("hpp"), TEXT("inl"), TEXT("cs")};
 	static const TSet<FString> ConfigFileExtensions {TEXT("ini")};
 	static const TSet<FString> PythonFileExtensions {TEXT("py")};

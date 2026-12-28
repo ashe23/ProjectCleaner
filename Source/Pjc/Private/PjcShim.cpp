@@ -562,6 +562,24 @@ namespace PjcShim
 #endif
 	}
 
+	bool IsPackageFileNewer(const FString& InFile) {
+		const TUniquePtr<FArchive> Reader {IFileManager::Get().CreateFileReader(*InFile, FILEREAD_Silent)};
+		// tag, layout of the header (negative), UE3, UE4 and from layout -8 on UE5 version
+		int32 Header[5] = {};
+		if (!Reader || Reader->TotalSize() < static_cast<int64>(sizeof(Header))) return false;
+
+		Reader->Serialize(Header, sizeof(Header));
+		const bool bPackage = static_cast<uint32>(Header[0]) == PACKAGE_FILE_TAG && Header[1] <= -5 && Header[1] >= -32;
+		if (!bPackage) return false;
+
+		const int32 VersionUE5 = Header[1] <= -8 ? Header[4] : 0;
+#if ENGINE_MAJOR_VERSION >= 5
+		return Header[3] > GPackageFileUEVersion.FileVersionUE4 || VersionUE5 > GPackageFileUEVersion.FileVersionUE5;
+#else
+		return Header[3] > GPackageFileUE4Version || VersionUE5 > 0;
+#endif
+	}
+
 	void FinishAssetCompilation() {
 #if ENGINE_MAJOR_VERSION >= 5
 		FAssetCompilingManager::Get().FinishAllCompilation();

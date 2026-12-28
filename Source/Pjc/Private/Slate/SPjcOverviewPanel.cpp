@@ -319,11 +319,13 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeIssues() {
 		TEXT("They are in use, referenced by another asset or blocked by revision control.");
 	const auto ToIndex = [](const EPjcIssueCategory Value) { return static_cast<int32>(Value); };
 	const TCHAR* ReviewTip = TEXT("Possibly used assets. Clean project keeps them until you delete or exclude them.");
+	const TCHAR* CorruptedKeptTip = TEXT("Asset files that are not broken, but this editor cannot read them. Clean project keeps them.");
 	const TArray<FIssue> Issues {
 		{TEXT("Assets to review"), Overview.Review.Num, TEXT("to decide"), ReviewTip, ToIndex(EPjcIssueCategory::Review)},
 		{TEXT("Redirectors"), Result.Redirectors.Num(), TEXT("to fix"), RedirectorsTip, ToIndex(EPjcIssueCategory::Redirectors)},
 		{TEXT("External files"), Result.FilesExternal.Num(), ExternalWhat, ExternalTip, ToIndex(EPjcIssueCategory::External)},
 		{TEXT("Corrupted files"), Result.FilesCorrupted.Num(), TEXT("to delete"), CorruptedTip, ToIndex(EPjcIssueCategory::Corrupted)},
+		{TEXT("Unreadable files"), Result.FilesCorruptedKept.Num(), TEXT("to check"), CorruptedKeptTip, ToIndex(EPjcIssueCategory::Corrupted)},
 		{TEXT("Empty folders"), Result.FoldersEmpty.Num(), TEXT("to delete"), EmptyTip, ToIndex(EPjcIssueCategory::Empty)},
 		{TEXT("Delete failed"), UPjcSubsystem::GetLastCleanupKept().Num(), TEXT("not deleted"), DeleteFailedTip, ToIndex(EPjcIssueCategory::Failed)},
 	};

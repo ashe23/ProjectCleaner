@@ -97,6 +97,7 @@ namespace
 		Object->SetNumberField(TEXT("files_external"), Result.FilesExternal.Num());
 		Object->SetNumberField(TEXT("files_external_kept"), Result.FilesExternalKept.Num());
 		Object->SetNumberField(TEXT("files_corrupted"), Result.FilesCorrupted.Num());
+		Object->SetNumberField(TEXT("files_corrupted_kept"), Result.FilesCorruptedKept.Num());
 		Object->SetNumberField(TEXT("folders_empty"), Result.FoldersEmpty.Num());
 		Object->SetNumberField(TEXT("seconds"), Result.Seconds);
 		Object->SetObjectField(TEXT("chain_reasons"), Reasons);
@@ -287,7 +288,11 @@ UPjcCommandlet::FCleanupStats UPjcCommandlet::StatsCollect(const bool bPrintList
 	UPjcSubsystem::GetAssetsUnused(AssetsUnused, false);
 	UPjcSubsystem::GetFoldersEmpty(FoldersEmpty);
 	UPjcSubsystem::GetFilesExternalFiltered(FilesExternal, false);
-	UPjcSubsystem::GetFilesCorrupted(FilesCorrupted, false);
+	TMap<FString, FString> FilesCorruptedKept;
+	UPjcSubsystem::FindFilesCorrupted(FilesCorrupted, FilesCorruptedKept, false);
+	for (const auto& Pair : FilesCorruptedKept) {
+		UE_LOG(LogProjectCleanerCLI, Warning, TEXT("Asset file cannot be read, kept: %s (%s)"), *Pair.Key, *Pair.Value);
+	}
 
 	if (bPrintLists) {
 		ListPrint(TEXT("Assets Unused"), AssetsUnused);
