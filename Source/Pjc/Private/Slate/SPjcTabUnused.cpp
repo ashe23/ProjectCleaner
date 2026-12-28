@@ -452,7 +452,7 @@ namespace
 						.BorderBackgroundColor(PjcWidgets::GetColor("ProjectCleaner.Color.ReviewQuiet"))
 						.Padding(FMargin {4.0f, 0.0f})
 						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(
-							TEXT("Its folder has a Primary Asset Label. The label's cook rule does not cook it. Only references keep it")
+							TEXT("Its folder has a Primary Asset Label, but the cook rule does not package it. Used only when referenced")
 						)))
 						[
 							SNew(STextBlock)
@@ -832,15 +832,12 @@ TSharedRef<SWidget> SPjcTabUnused::MakeSetSwitch() {
 		];
 		// clang-format on
 	};
-	AddSet(
-		EPjcAssetSet::Unused, "ProjectCleaner.Color.Red", "ProjectCleaner.Color.DangerQuiet", TEXT("Nothing uses them. Clean project deletes them.")
-	);
+	AddSet(EPjcAssetSet::Unused, "ProjectCleaner.Color.Red", "ProjectCleaner.Color.DangerQuiet", TEXT("Not used. Clean project deletes them."));
 	AddSet(
 		EPjcAssetSet::Used,
 		"ProjectCleaner.Color.Ok",
 		"ProjectCleaner.Color.UsedQuiet",
-		TEXT("Used assets and why they are used. The reason comes from the first asset of the chain. ")
-			TEXT("Editor only assets are also in this list.")
+		TEXT("Used assets with the reason, taken from the first asset of the reference chain. ") TEXT("Includes editor only assets.")
 	);
 	return Switch;
 }
@@ -851,7 +848,7 @@ void SPjcTabUnused::MakeRowReason(const FPjcScanResult& Result, FPjcUnusedAssetR
 	if (Set == EPjcAssetSet::Unused && Result.MarkedUnusedRoots.Contains(Row.Package)) {
 		Row.Reason = TEXT("Marked unused");
 		Row.ReasonTip
-			= TEXT("You marked it unused. Issues \u203A Assets to review \u203A Marked unused lists it. ") TEXT("Remove mark puts it back in Review");
+			= TEXT("Marked unused by hand. Listed in Issues \u203A Assets to review \u203A Marked unused. ") TEXT("Remove mark returns it to Review");
 		return;
 	}
 	if (Set == EPjcAssetSet::Unused) {
@@ -904,8 +901,8 @@ void SPjcTabUnused::MakeRowReason(const FPjcScanResult& Result, FPjcUnusedAssetR
 			Rule = TEXT("Excluded");
 		}
 		const TCHAR* Without = Exclusion->bUsedAnyway ? TEXT("used anyway") : TEXT("unused without it");
-		const TCHAR* WithoutTip = Exclusion->bUsedAnyway ? TEXT("Used even without the rule. The rule changes nothing for it")
-														 : TEXT("Without the rule, Clean project would delete it");
+		const TCHAR* WithoutTip
+			= Exclusion->bUsedAnyway ? TEXT("Used even without this rule") : TEXT("Without the rule, Clean project would delete it");
 		Row.Reason = Rule + TEXT(" \u00B7 ") + Without;
 		Row.ReasonTip = Exclusion->Value + TEXT("\n") + WithoutTip;
 		Row.bReasonWarn = !Exclusion->bUsedAnyway;
@@ -1891,7 +1888,7 @@ FText SPjcTabUnused::GetEmptyText() const {
 	if (SetCounts.FindRef(Set) > 0) {
 		return FText::FromString(TEXT("No assets ") + PjcWidgets::GetSetWord(Set) + TEXT(" here"));
 	}
-	return FText::FromString(Set == EPjcAssetSet::Used ? TEXT("No used assets.") : TEXT("No unused assets. The project is clean."));
+	return FText::FromString(Set == EPjcAssetSet::Used ? TEXT("No used assets.") : TEXT("No unused assets."));
 }
 
 void SPjcTabUnused::SaveViewState() const {
@@ -1932,7 +1929,7 @@ TSharedPtr<SWidget> SPjcTabUnused::OnAssetContextMenu() {
 		Menu.AddSeparator();
 	}
 	if (Set == EPjcAssetSet::Unused && HasSelectedMarks()) {
-		PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::Include, TEXT("Remove mark"), TEXT("Removes the mark. They go back to Review"), [this]() {
+		PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::Include, TEXT("Remove mark"), TEXT("Removes the mark and returns them to Review"), [this]() {
 			RemoveSelectedMarks();
 		});
 		Menu.AddSeparator();
@@ -2165,7 +2162,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 					.ForegroundColor(FSlateColor::UseForeground())
 #endif
 					.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Removes the mark. They go back to Review"))))
+					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Removes the mark and returns them to Review"))))
 					.Visibility_Lambda([this]() { return Set == EPjcAssetSet::Unused && HasSelectedMarks() ? EVisibility::Visible : EVisibility::Collapsed; })
 					.OnClicked_Lambda([this]() {
 						RemoveSelectedMarks();
@@ -2293,7 +2290,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeListViewMenu() {
 		  })
 		};
 		const TCHAR* TipText = TEXT("Shows the thumbnails saved in the asset files, as the Content Browser does. ")
-			TEXT("Assets in memory show a live preview when you point at them. Nothing is loaded for it.");
+			TEXT("Loaded assets show a live preview on hover. Other assets are not loaded.");
 		const FText Tip = FText::FromString(TipText);
 		Menu.AddMenuEntry(FText::FromString(TEXT("Thumbnails")), Tip, FSlateIcon {}, Action, NAME_None, EUserInterfaceActionType::ToggleButton);
 	}
@@ -2670,7 +2667,7 @@ FText SPjcTabUnused::GetSelectionText() const {
 FText SPjcTabUnused::GetSelectionGroupText() const {
 	if (NumSelectionGroup == 0 || !ListView.IsValid() || GetView()->GetNumItemsSelected() == 0) return FText::GetEmpty();
 
-	return FText::FromString(FString::Printf(TEXT("  \u00B7  +%s go with them"), *PjcFormat::Count(NumSelectionGroup)));
+	return FText::FromString(FString::Printf(TEXT("  \u00B7  +%s deleted with them"), *PjcFormat::Count(NumSelectionGroup)));
 }
 
 TSharedRef<SWidget> SPjcTabUnused::MakeMapBar() {
