@@ -106,7 +106,8 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
 
 	// clang-format off
-	const TCHAR* UsedTip = TEXT("Used by the game or the editor. Reasons are listed below.");
+	const FString EditorOnly = Overview.EditorOnly.Num > 0 ? FString::Printf(TEXT(" Editor only: %s."), *PjcFormat::Count(Overview.EditorOnly.Num)) : FString {};
+	const FString UsedTip = TEXT("Used by the game or the editor. Reasons are listed below.") + EditorOnly;
 	const TCHAR* ReviewTip = TEXT("Possibly used. For example, unused assets packaged by last cook, or GameplayCue notifies that are never ")
 		TEXT("triggered. Clean project keeps them and the unused assets they use.");
 	const TCHAR* UnusedTip = TEXT("Not used. Clean project deletes them.");
@@ -119,7 +120,7 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 							const FLinearColor& Swatch,
 							const FPjcOverview::FTotal& Total,
 							const FSlateColor& NumberColor,
-							const TCHAR* ToolTip,
+							const FString& ToolTip,
 							const EPjcAssetSet Set,
 							const FString& Reason,
 							const FString& RowClickTip = FString {}

@@ -728,8 +728,8 @@ void SPjcTabInspector::RebuildFinderPills(const TMap<EStatusFilter, int32>& Coun
 	// clang-format off
 	const FPill Pills[] = {
 		{EStatusFilter::All, TEXT("All"), TEXT("Every scanned asset"), TEXT("ProjectCleaner.Color.Accent")},
-		{EStatusFilter::Used, TEXT("Used"), TEXT("Used by the game"), TEXT("ProjectCleaner.Color.UsedFill")},
-		{EStatusFilter::EditorOnly, TEXT("Editor only"), TEXT("Used, but only the editor needs it. Clean project keeps it."), TEXT("ProjectCleaner.Color.EditorFill")},
+		{EStatusFilter::Used, TEXT("Used"), TEXT("Used by the game or the editor"), TEXT("ProjectCleaner.Color.UsedFill")},
+		{EStatusFilter::EditorOnly, TEXT("Editor only"), TEXT("Part of Used: only the editor needs it. Clean project keeps it."), TEXT("ProjectCleaner.Color.EditorFill")},
 		{EStatusFilter::Unused, TEXT("Unused"), TEXT("Nothing uses it. Clean project deletes it."), TEXT("ProjectCleaner.Color.UnusedFill")},
 		{EStatusFilter::Review, TEXT("Review"), TEXT("Possibly used. Clean project keeps it."), TEXT("ProjectCleaner.Color.ReviewFill")},
 	};
@@ -833,7 +833,11 @@ void SPjcTabInspector::ApplyFinderFilter() {
 		++Counts.FindOrAdd(EStatusFilter::All);
 		++Counts.FindOrAdd(RowFilter);
 		if (bLoaded) ++Counts.FindOrAdd(EStatusFilter::Loaded);
-		if (FinderStatus == EStatusFilter::Loaded ? !bLoaded : FinderStatus != EStatusFilter::All && FinderStatus != RowFilter) continue;
+		// as in the Overview and in Assets: editor only is part of used
+		const bool bUsedToo = RowFilter == EStatusFilter::EditorOnly;
+		if (bUsedToo) ++Counts.FindOrAdd(EStatusFilter::Used);
+		const bool bStatus = FinderStatus == EStatusFilter::All || FinderStatus == RowFilter || (bUsedToo && FinderStatus == EStatusFilter::Used);
+		if (FinderStatus == EStatusFilter::Loaded ? !bLoaded : !bStatus) continue;
 
 		FinderBase.Add(Row);
 		FPjcClassBarItem& Item = Classes.FindOrAdd(Row->ClassName);
@@ -1312,7 +1316,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeHead() {
 				.ToolTip(PjcWidgets::MakeToolTip(PjcInspectorStatusText(Status, bScanned), GetBasisText()))
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(PjcInspectorStatusText(Status, bScanned)))
+					.Text(FText::FromString(bScanned && Status == EPjcAssetStatus::EditorOnly ? TEXT("Used \u00B7 editor only") : PjcInspectorStatusText(Status, bScanned)))
 					.Font(FPjcStyles::GetFont("Bold", 8))
 					.ColorAndOpacity(PjcInspectorColor(StatusColor))
 				]
