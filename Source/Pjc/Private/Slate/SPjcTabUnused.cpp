@@ -1427,10 +1427,20 @@ TSharedRef<SWidget> SPjcTabUnused::MakeAssetPane() {
 						[
 							SNew(STextBlock)
 							.Text(this, &SPjcTabUnused::GetEmptyText)
-							.Visibility_Lambda([this]() { return ListRows.Num() == 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+							.Visibility_Lambda([this]() { return FolderRows.Num() == 0 ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
 							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 							.AutoWrapText(true)
 							.Justification(ETextJustify::Center)
+						]
+						+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center).Padding(FMargin {16.0f})
+						[
+							SNew(SBox)
+							.Visibility_Lambda([this]() { return FolderRows.Num() > 0 && ListRows.Num() == 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+							[
+								PjcWidgets::MakeFilteredOut(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([this]() {
+									return FText::FromString(FString::Printf(TEXT("0 of %s shown"), *PjcFormat::Count(FolderRows.Num())));
+								})), [this]() { ClearFilters(); })
+							]
 						]
 					]
 				]
@@ -1727,7 +1737,19 @@ EColumnSortMode::Type SPjcTabUnused::GetAssetSortMode(const FName Column) const 
 }
 
 void SPjcTabUnused::OnAssetSearchChanged(const FText& Text) {
-	AssetSearch = Text.ToString().TrimStartAndEnd();
+	const FString Search = Text.ToString().TrimStartAndEnd();
+	if (Search.Equals(AssetSearch)) return;
+
+	AssetSearch = Search;
+	ApplyAssetFilter();
+}
+
+void SPjcTabUnused::ClearFilters() {
+	ClassBar->Reset();
+	ReasonFilters.Reset();
+	AssetSearch.Reset();
+	if (AssetSearchBox.IsValid()) AssetSearchBox->SetText(FText::GetEmpty());
+	RebuildChips();
 	ApplyAssetFilter();
 }
 
@@ -2906,14 +2928,8 @@ void SPjcTabUnused::OnMapAssetClicked(int32 Index, bool bAdd) {
 			SaveViewState();
 			RefreshAssets();
 		}
-		ClassBar->Reset();
-		AssetSearch.Reset();
-		ApplyAssetFilter();
-		if (bAdd) {
-			for (const auto& Row : ListRows) {
-				if (Kept.Contains(Row->Package)) GetView()->SetItemSelection(Row, true, ESelectInfo::Direct);
-			}
-		}
+		ClearFilters();
+		if (bAdd) SelectPackages(TSet<FName> {Kept});
 	}
 
 	const FAssetRowPtr Row = FindRow();
@@ -2961,6 +2977,7 @@ void SPjcTabUnused::SelectAssets(const TArray<FName>& Packages) {
 	}
 	SelectFolder(Common);
 	RefreshAssets();
+	ClearFilters();
 
 	const TSharedPtr<SListView<FAssetRowPtr>> View = GetView();
 	if (!View.IsValid()) return;

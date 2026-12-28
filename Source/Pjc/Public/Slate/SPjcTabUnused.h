@@ -174,6 +174,8 @@ class SPjcTabUnused final : public SCompoundWidget
 	FText GetSelectionGroupText() const;
 
 	void SaveViewState() const;
+	// Search, classes and reasons
+	void ClearFilters();
 	// Narrow: too little width for the filters next to the list and for all columns of the folders
 	void SetNarrow(const bool bInNarrow);
 	// How many unused assets go with the asset of a row, for a row that shows
