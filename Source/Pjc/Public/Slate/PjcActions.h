@@ -13,6 +13,10 @@ namespace PjcActions
 	// then scans again. Refused while a used asset references them (it would break). False when nothing was deleted.
 	bool DeleteWithGroup(const TArray<FName>& InPackages);
 
+	// The project and the settings did not change since the last scan. False: tells the user to scan again, nothing may be
+	// deleted by the old results
+	bool ResultsAreCurrent();
+
 	// Saves unsaved assets before a delete (the editor asks). A delete reads the saved files, and a save can make an asset
 	// used: an actor placed in an unsaved level. False when the user does not save. OutSaved: something was saved
 	bool SaveForDelete(bool* OutSaved = nullptr);

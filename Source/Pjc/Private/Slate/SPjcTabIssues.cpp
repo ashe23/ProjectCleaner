@@ -2099,7 +2099,7 @@ void SPjcTabIssues::BrowseRows(const TArray<FRowPtr>& InRows) {
 }
 
 void SPjcTabIssues::DeleteRows(const TArray<FRowPtr>& InRows) {
-	if (InRows.Num() == 0) return;
+	if (InRows.Num() == 0 || !PjcActions::ResultsAreCurrent()) return;
 
 	const bool bFolders = Category == EPjcIssueCategory::Empty;
 	TArray<FString> Paths;

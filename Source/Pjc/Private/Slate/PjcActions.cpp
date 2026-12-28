@@ -77,6 +77,14 @@ namespace PjcActions
 		FSlateNotificationManager::Get().AddNotification(Info);
 	}
 
+	bool ResultsAreCurrent() {
+		if (!SPjcScanBar::NeedsRescan()) return true;
+
+		const TCHAR* Outdated = TEXT("Scan results are outdated. Scan again, then delete");
+		UPjcSubsystem::ShowNotification(Outdated, SNotificationItem::CS_Fail, 5.0f);
+		return false;
+	}
+
 	bool SaveForDelete(bool* OutSaved) {
 		if (OutSaved) *OutSaved = false;
 		if (NumDirty() == 0) {
@@ -95,14 +103,15 @@ namespace PjcActions
 	}
 
 	bool DeleteWithGroup(const TArray<FName>& InPackages) {
-		if (InPackages.Num() == 0) return false;
+		if (InPackages.Num() == 0 || !ResultsAreCurrent()) return false;
 
 		bool bSaved = false;
 		if (!SaveForDelete(&bSaved)) return false;
 
 		TArray<FName> Packages = InPackages;
 		if (bSaved) ScanAndLeaveOutUsed(Packages);
-		if (Packages.Num() == 0) return false;
+		// the scan after the save can be canceled
+		if (Packages.Num() == 0 || !ResultsAreCurrent()) return false;
 
 		const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 
@@ -250,13 +259,15 @@ namespace PjcActions
 	}
 
 	int32 ForceDelete(const TArray<FName>& InPackages, const bool bAsk, const bool bScan, int32* OutInMemory) {
-		if (InPackages.Num() == 0) return 0;
+		if (InPackages.Num() == 0 || !ResultsAreCurrent()) return 0;
 
 		bool bSaved = false;
 		if (!SaveForDelete(&bSaved)) return 0;
 
 		TArray<FName> Packages = InPackages;
 		if (bSaved) ScanAndLeaveOutUsed(Packages);
+		if (!ResultsAreCurrent()) return 0;
+
 		if (Packages.Num() == 0) return 0;
 
 		if (bAsk) {
