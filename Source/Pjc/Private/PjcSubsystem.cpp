@@ -3756,7 +3756,8 @@ void UPjcSubsystem::GetRedirectorsNeededOutside(
 #endif
 }
 
-int32 UPjcSubsystem::AddCoreRedirects(const TArray<UObjectRedirector*>& Redirectors) {
+bool UPjcSubsystem::AddCoreRedirects(const TArray<UObjectRedirector*>& Redirectors, int32& OutNum) {
+	OutNum = 0;
 	// the old package, the old object (when renamed) and a Blueprint's old class name resolve to the new ones
 	TArray<FString> Lines;
 	TArray<FCoreRedirect> Redirects;
@@ -3784,7 +3785,7 @@ int32 UPjcSubsystem::AddCoreRedirects(const TArray<UObjectRedirector*>& Redirect
 		}
 		NumRedirected += Lines.Num() > Before ? 1 : 0;
 	}
-	if (Lines.Num() == 0) return 0;
+	if (Lines.Num() == 0) return true;
 
 	// Config/DefaultEngine.ini, in its [CoreRedirects] section (made when missing), lines already there not again
 	const FString File = FPaths::ConvertRelativePathToFull(FPaths::ProjectConfigDir() / TEXT("DefaultEngine.ini"));
@@ -3822,13 +3823,14 @@ int32 UPjcSubsystem::AddCoreRedirects(const TArray<UObjectRedirector*>& Redirect
 		}
 		if (!FFileHelper::SaveStringArrayToFile(Text, *File)) {
 			UE_LOG(LogProjectCleaner, Error, TEXT("Could not write redirects to %s"), *File);
-			return 0;
+			return false;
 		}
 	}
 	// this session too: the old paths resolve without a restart
 	FCoreRedirects::AddRedirectList(Redirects, TEXT("ProjectCleaner"));
 	UE_LOG(LogProjectCleaner, Display, TEXT("Added redirects for %d redirector(s) to %s"), NumRedirected, *File);
-	return NumRedirected;
+	OutNum = NumRedirected;
+	return true;
 }
 
 FString UPjcSubsystem::RepointRedirector(const FAssetData& Redirector, const FAssetData& Target) {
@@ -4077,7 +4079,18 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		const TArray<UObjectRedirector*> ToRedirect = RedirectorObjects.FilterByPredicate([&Redirected](const UObjectRedirector* Object) {
 			return Redirected.Contains(Object->GetOutermost()->GetFName());
 		});
-		Result.NumRedirects = AddCoreRedirects(ToRedirect);
+		if (!AddCoreRedirects(ToRedirect, Result.NumRedirects)) {
+			for (const UObjectRedirector* Object : ToRedirect) {
+				Keep(
+					Object->GetOutermost()->GetFName(),
+					TEXT("Its redirect could not be written to Config/DefaultEngine.ini"),
+					TEXT("Close programs that use this file, then fix again")
+				);
+			}
+			RedirectorObjects.RemoveAll([&ToRedirect](UObjectRedirector* Object) {
+				return ToRedirect.Contains(Object);
+			});
+		}
 	}
 
 	// resaving rewrites soft references through registered redirections (not always registered before 5.5), and soft paths

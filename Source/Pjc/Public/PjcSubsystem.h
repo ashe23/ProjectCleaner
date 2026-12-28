@@ -609,8 +609,8 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// Localized copies (L10N) of the redirectors that are redirectors too: they are fixed together
 	static void AddLocalizedRedirectors(TArray<FAssetData>& Redirectors);
 	// Adds redirects for the old paths of the redirectors to Config/DefaultEngine.ini ([CoreRedirects]) and to this session,
-	// how many redirectors got one
-	static int32 AddCoreRedirects(const TArray<UObjectRedirector*>& Redirectors);
+	// how many redirectors got one. False when the file could not be written: nothing was added
+	static bool AddCoreRedirects(const TArray<UObjectRedirector*>& Redirectors, int32& OutNum);
 	// Why a redirector cannot be deleted now (checked out by someone else, not at the latest revision) and what to do, empty
 	// when it can
 	static FString GetRedirectorDeleteBlock(const FName Package, FString& OutHint);
