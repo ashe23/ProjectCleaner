@@ -412,7 +412,10 @@ void SPjcTabIssues::ShowCategory(const EPjcIssueCategory InCategory, const bool 
 		SortColumn = INDEX_NONE;
 	}
 	Category = InCategory;
-	bKept = bShowKept && InCategory == EPjcIssueCategory::External;
+	bKept = bShowKept && HasKept();
+	// asset files that cannot be read here, and none that is broken
+	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
+	if (InCategory == EPjcIssueCategory::Corrupted && Result.FilesCorrupted.Num() == 0 && Result.FilesCorruptedKept.Num() > 0) bKept = true;
 	bMarked = false;
 	Filters.Reset();
 	if (InCategory == EPjcIssueCategory::Review && !InReason.IsEmpty()) {
@@ -663,6 +666,17 @@ void SPjcTabIssues::RebuildRows() {
 			break;
 
 		case EPjcIssueCategory::Corrupted :
+			for (int32 Index = 0; bKept && Index < Result.FilesCorruptedKept.Num(); ++Index) {
+				const FString& File = Result.FilesCorruptedKept[Index];
+				FPjcIssueRow& Row = AddFile(File);
+				Row.Sub = FPaths::GetPath(PjcIssueRelative(File));
+				Row.Reason = Result.FilesCorruptedKeptReasons[Index];
+				Row.Cells = {PjcFormat::Size(Row.Size), Row.Reason};
+				Row.CellColors = {NAME_None, TEXT("ProjectCleaner.Color.Gray")};
+				Row.ToolTip = PjcIssueRelative(File) + TEXT("\nKept: ") + Row.Reason + TEXT(". The plugin never deletes it.");
+			}
+			if (bKept) break;
+
 			for (const auto& File : Result.FilesCorrupted) {
 				FPjcIssueRow& Row = AddFile(File);
 				Row.Sub = FPaths::GetPath(PjcIssueRelative(File));
@@ -1126,8 +1140,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 	};
 	const auto DeletesHere = [this]() {
 		// assets to review are decided here, deleted in Assets and by Clean project
-		const bool bFiles = Category == EPjcIssueCategory::Corrupted || Category == EPjcIssueCategory::Empty;
-		return bFiles || (Category == EPjcIssueCategory::External && !bKept) ? EVisibility::Visible : EVisibility::Collapsed;
+		return (HasKept() && !bKept) || Category == EPjcIssueCategory::Empty ? EVisibility::Visible : EVisibility::Collapsed;
 	};
 	const auto ExplorerHere = [this]() {
 		const bool bFiles = Category == EPjcIssueCategory::External || Category == EPjcIssueCategory::Corrupted;
@@ -1336,8 +1349,10 @@ FText SPjcTabIssues::GetDescription() const {
 					= TEXT("These files are not assets. The engine and the project do not use them. ") TEXT("Review them before you delete them.");
 				return FText::FromString(bKept ? Kept : ToReview);
 			}
-		case EPjcIssueCategory::Corrupted : return FText::FromString(TEXT("Asset files the engine cannot load. The plugin can only delete them."));
-		case EPjcIssueCategory::Empty :		return FText::FromString(TEXT("Folders without assets or files. Moved assets often leave them."));
+		case EPjcIssueCategory::Corrupted :
+			if (bKept) return FText::FromString(TEXT("Asset files that are not broken, but cannot be read here. The plugin never deletes them."));
+			return FText::FromString(TEXT("Asset files the engine cannot load. The plugin can only delete them."));
+		case EPjcIssueCategory::Empty : return FText::FromString(TEXT("Folders without assets or files. Moved assets often leave them."));
 		case EPjcIssueCategory::Review :
 			return FText::FromString(TEXT("Possibly used assets. Clean project keeps them until you mark them unused or exclude them."));
 		case EPjcIssueCategory::Failed :
@@ -1372,7 +1387,7 @@ FText SPjcTabIssues::GetSelectionText() const {
 		if (Category == EPjcIssueCategory::Failed) return FText::FromString(TEXT("Select assets to force delete or inspect"));
 		if (Category == EPjcIssueCategory::Redirectors) return FText::FromString(TEXT("Select redirectors to fix"));
 		if (Category == EPjcIssueCategory::Empty) return FText::FromString(TEXT("Select folders to delete"));
-		if (Category == EPjcIssueCategory::External && bKept) return FText::FromString(TEXT("Never deleted"));
+		if (bKept) return FText::FromString(TEXT("Never deleted"));
 
 		return FText::FromString(
 			Category == EPjcIssueCategory::External ? TEXT("Select files to delete or exclude") : TEXT("Select files to delete")
@@ -1922,9 +1937,9 @@ void SPjcTabIssues::RebuildFilters() {
 		}
 		bHasFilters = true;
 	}
-	else if (Category == EPjcIssueCategory::External) {
+	else if (Category == EPjcIssueCategory::External || (Category == EPjcIssueCategory::Corrupted && Result.FilesCorruptedKept.Num() > 0)) {
 		// to review or kept: two lists with their own actions
-		AddHeading(TEXT("STATUS FILTERS"), TEXT("Files to review, or files the plugin never deletes"));
+		AddHeading(TEXT("STATUS FILTERS"), TEXT("Files you can delete, or files the plugin never deletes"));
 		const auto AddMode = [this](const bool bKeptMode, const TCHAR* Label, const TCHAR* ToolTip, const FName Color, const int32 Num) {
 			const auto IsOn = [this, bKeptMode]() {
 				return bKept == bKeptMode;
@@ -1933,10 +1948,17 @@ void SPjcTabIssues::RebuildFilters() {
 			FilterBox->AddSlot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 4.0f})
 			[
 				PjcWidgets::MakeFilterPill(Label, ToolTip, FString {}, PjcWidgets::GetColor(Color), Num, true, IsOn, []() { return false; },
-					[this, bKeptMode]() { ShowCategory(EPjcIssueCategory::External, bKeptMode); })
+					[this, bKeptMode]() { ShowCategory(Category, bKeptMode); })
 			];
 			// clang-format on
 		};
+		if (Category == EPjcIssueCategory::Corrupted) {
+			const TCHAR* KeptTip = TEXT("Not broken: Git LFS did not download them, a newer Unreal version saved them, or another program uses them");
+			AddMode(false, TEXT("Broken"), TEXT("The engine cannot read them"), TEXT("ProjectCleaner.Color.Red"), Result.FilesCorrupted.Num());
+			AddMode(true, TEXT("Kept"), KeptTip, TEXT("ProjectCleaner.Color.Ok"), Result.FilesCorruptedKept.Num());
+			bHasFilters = true;
+			return;
+		}
 		AddMode(
 			false,
 			TEXT("To review"),
@@ -2108,9 +2130,11 @@ TSharedPtr<SWidget> SPjcTabIssues::OnContextMenu() {
 			});
 			break;
 		case EPjcIssueCategory::Corrupted :
-			PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::Delete, DeleteLabel, TEXT("Deletes the selection from disk"), [this]() {
-				DeleteRows(GetSelected());
-			});
+			if (!bKept) {
+				PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::Delete, DeleteLabel, TEXT("Deletes the selection from disk"), [this]() {
+					DeleteRows(GetSelected());
+				});
+			}
 			PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::Explorer, TEXT("Show in Explorer"), TEXT("Opens the folder of the file"), [this]() {
 				const TArray<FRowPtr> Picked = GetSelected();
 				if (Picked.Num() > 0) UPjcSubsystem::OpenPathInFileExplorer(FPaths::GetPath(Picked[0]->Id));
@@ -2128,8 +2152,7 @@ TSharedPtr<SWidget> SPjcTabIssues::OnContextMenu() {
 FReply SPjcTabIssues::OnListKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) {
 	if (KeyEvent.GetKey() != EKeys::Delete || GetSelected().Num() == 0) return FReply::Unhandled();
 
-	const bool bFiles = Category == EPjcIssueCategory::Corrupted || Category == EPjcIssueCategory::Empty;
-	if (bFiles || (Category == EPjcIssueCategory::External && !bKept)) {
+	if ((HasKept() && !bKept) || Category == EPjcIssueCategory::Empty) {
 		DeleteRows(GetSelected());
 		return FReply::Handled();
 	}
