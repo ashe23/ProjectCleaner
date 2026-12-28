@@ -145,6 +145,16 @@ class SPjcTabInspector final : public SCompoundWidget
 		Loaded,
 	};
 
+	// The list of assets open under a line of the answer
+	enum class EOpenList : uint8
+	{
+		None,
+		// what Delete takes with it
+		Deleted,
+		// what becomes unused without it
+		UnusedAfter,
+	};
+
 	void OnScanFinished();
 	void SetFocus(const FName Package, const bool bRecord);
 	void Back();
@@ -234,7 +244,7 @@ class SPjcTabInspector final : public SCompoundWidget
 	bool bUses = false;
 	uint8 Kinds = PjcLinkKinds::All;
 	int32 RouteRoot = INDEX_NONE;
-	bool bDeleteList = false;
+	EOpenList OpenList = EOpenList::None;
 	int32 WhatIfUser = INDEX_NONE;
 	TArray<int32> Keepers;
 	FString KeepersLabel;
@@ -245,6 +255,9 @@ class SPjcTabInspector final : public SCompoundWidget
 	TMap<FName, int32> PreferPackages;
 	TArray<FPjcRoute> Routes;
 	TArray<int32> KeyRoutes;
+	// Unused and review assets that Delete takes with it
+	TArray<FName> DeletedWith;
+	// The asset, then those that only it keeps used
 	TArray<int32> Retained;
 	TSet<int32> RetainedSet;
 	TArray<int32> Choke;

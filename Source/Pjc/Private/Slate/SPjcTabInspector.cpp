@@ -458,7 +458,7 @@ void SPjcTabInspector::SetFocus(const FName Package, const bool bRecord) {
 	}
 	Focus = Package;
 	RouteRoot = INDEX_NONE;
-	bDeleteList = false;
+	OpenList = EOpenList::None;
 	WhatIfUser = INDEX_NONE;
 	Keepers.Reset();
 	TreeSearch.Reset();
@@ -1110,7 +1110,11 @@ void SPjcTabInspector::ComputeAnswer() {
 	Choke.Reset();
 	ReachUp = {};
 	ReachDown = {};
+	DeletedWith.Reset();
 	if (FocusNode == INDEX_NONE) return;
+
+	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
+	if (Model.bScanned[FocusNode] && !Result.IsInUse(Focus)) FPjcUnusedTree::GetDeleteGroup(Result, {Focus}, DeletedWith);
 
 	Prefer.Reset();
 	for (const auto& Pair : PreferPackages) {
@@ -1121,6 +1125,10 @@ void SPjcTabInspector::ComputeAnswer() {
 		Routes = Model.GetRoutes(FocusNode, Kinds, Prefer);
 		KeyRoutes = Model.GetKeyRoutes(Routes);
 		Retained = Model.GetRetained(FocusNode, Kinds);
+		// engine content is not part of the project: it never becomes unused
+		Retained.RemoveAll([this](const int32 Node) {
+			return Node != FocusNode && !Model.bScanned[Node];
+		});
 		RetainedSet.Append(Retained);
 		Choke = Model.GetChoke(FocusNode, Kinds);
 	}
@@ -1494,7 +1502,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 	const auto Separator = []() {
 		return PjcInspectorText(TEXT("\u203A"), TEXT("ProjectCleaner.Color.Muted"));
 	};
-	const auto ShowButton = [this](const int32 Num) -> TSharedRef<SWidget> {
+	const auto ShowButton = [this](const int32 Num, const EOpenList List) -> TSharedRef<SWidget> {
 		if (Num <= 0) return SNullWidget::NullWidget;
 		// clang-format off
 		return SNew(SButton)
@@ -1503,15 +1511,39 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
 			.ContentPadding(FMargin {4.0f, 0.0f})
-			.OnClicked_Lambda([this]() { bDeleteList = !bDeleteList; RebuildHead(); return FReply::Handled(); })
+			.OnClicked_Lambda([this, List]() { OpenList = OpenList == List ? EOpenList::None : List; RebuildHead(); return FReply::Handled(); })
 			[
-				SNew(STextBlock).Text(FText::FromString(bDeleteList ? TEXT("Hide") : TEXT("Show"))).ColorAndOpacity(PjcInspectorColor("ProjectCleaner.Color.Link"))
+				SNew(STextBlock).Text(FText::FromString(OpenList == List ? TEXT("Hide") : TEXT("Show"))).ColorAndOpacity(PjcInspectorColor("ProjectCleaner.Color.Link"))
 			];
 		// clang-format on
 	};
 
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
+	const bool bReview = FocusNode != INDEX_NONE && Result.GetStatus(Focus) == EPjcAssetStatus::Review;
 	TArray<int32> GoesWith;
+	// what Delete takes with it
+	const auto AddDeleted = [&]() {
+		int64 Size = Result.GetSize(Focus);
+		for (const FName Other : DeletedWith) {
+			Size += Result.GetSize(Other);
+			const int32 Node = Model.Find(Other);
+			if (Node != INDEX_NONE && OpenList == EOpenList::Deleted) GoesWith.Add(Node);
+		}
+		const TSharedRef<SWrapBox> Deleted = Line();
+		if (DeletedWith.Num() > 0) {
+			Add(Deleted, PjcInspectorText(TEXT("Deleted together with")));
+			Add(Deleted, PjcInspectorNumber(PjcFormat::Count(DeletedWith.Num())));
+			const TCHAR* Others = bReview ? TEXT("other unused or review") : TEXT("other unused");
+			Add(Deleted,
+				PjcInspectorText(FString::Printf(TEXT("%s %s \u00B7 frees"), Others, DeletedWith.Num() == 1 ? TEXT("asset") : TEXT("assets"))));
+		}
+		else {
+			Add(Deleted, PjcInspectorText(TEXT("No other assets \u00B7 frees")));
+		}
+		Add(Deleted, PjcInspectorNumber(PjcFormat::Size(Size)));
+		Add(Deleted, ShowButton(DeletedWith.Num(), EOpenList::Deleted));
+		Fact(TEXT("IF DELETED"), Deleted, TEXT("Delete also removes the unused assets that use it, so no reference breaks"));
+	};
 	if (FocusNode == INDEX_NONE || !Model.bScanned[FocusNode]) {
 		const TSharedRef<SWrapBox> Why = Line();
 		Add(Why, PjcInspectorText(TEXT("Not scanned and never deleted"), TEXT("ProjectCleaner.Color.Muted")));
@@ -1542,27 +1574,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 		}
 		Fact(TEXT("WHY UNUSED"), Why);
 
-		// what Delete takes with it
-		TArray<FName> Group;
-		FPjcUnusedTree::GetDeleteGroup(Result, {Focus}, Group);
-		int64 Size = Result.GetSize(Focus);
-		for (const FName Other : Group) {
-			Size += Result.GetSize(Other);
-			const int32 Node = Model.Find(Other);
-			if (Node != INDEX_NONE) GoesWith.Add(Node);
-		}
-		const TSharedRef<SWrapBox> Deleted = Line();
-		if (Group.Num() > 0) {
-			Add(Deleted, PjcInspectorText(TEXT("Deleted together with")));
-			Add(Deleted, PjcInspectorNumber(PjcFormat::Count(Group.Num())));
-			Add(Deleted, PjcInspectorText(Group.Num() == 1 ? TEXT("other unused asset \u00B7 frees") : TEXT("other unused assets \u00B7 frees")));
-		}
-		else {
-			Add(Deleted, PjcInspectorText(TEXT("No other assets \u00B7 frees")));
-		}
-		Add(Deleted, PjcInspectorNumber(PjcFormat::Size(Size)));
-		Add(Deleted, ShowButton(Group.Num()));
-		Fact(TEXT("IF DELETED"), Deleted, TEXT("Delete also removes the unused assets that use it, so no reference breaks"));
+		AddDeleted();
 		if (const FString* Holder = UPjcSubsystem::GetLastCleanupKept().Find(Focus)) {
 			const TSharedRef<SWrapBox> Failed = Line();
 			Add(Failed, PjcInspectorText(TEXT("Failed to delete. Reason: ") + *Holder, TEXT("ProjectCleaner.Color.Yellow")));
@@ -1578,7 +1590,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 		}
 		else if (Route->Steps == 0) {
 			const FPjcAssetUsage* Usage = Result.Usage.Find(Focus);
-			Add(Why, PjcInspectorText(TEXT("It is a root \u00B7 ") + (Usage ? UPjcSubsystem::GetUsageReasonText(*Usage) : FString {})));
+			if (!bReview) Add(Why, PjcInspectorText(TEXT("It is a root \u00B7 ") + (Usage ? UPjcSubsystem::GetUsageReasonText(*Usage) : FString {})));
 		}
 		else {
 			const TArray<int32>& Path = Route->Path;
@@ -1611,6 +1623,12 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 				Add(Why, PjcInspectorText(TEXT("but the last cook includes it"), TEXT("ProjectCleaner.Color.Muted")));
 			}
 		}
+		// to review: the reason of the asset where the route starts
+		if (bReview) {
+			const FPjcAssetUsage* Usage = Route ? Result.Usage.Find(Model.Packages[Route->Root]) : nullptr;
+			const FString Reason = Usage ? UPjcSubsystem::GetUsageReasonText(*Usage) : FString {TEXT("Used only through assets to review")};
+			Add(Why, PjcInspectorText((Route && Route->Steps > 0 ? TEXT("\u00B7 ") : TEXT("")) + Reason, TEXT("ProjectCleaner.Color.Review")));
+		}
 		if (NumRoutes > 1) {
 			const int32 Picked = Routes.IndexOfByPredicate([Route](const FPjcRoute& Existing) {
 				return Route && Existing.Root == Route->Root;
@@ -1632,7 +1650,12 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 				]);
 			// clang-format on
 		}
-		Fact(TEXT("WHY USED"), Why);
+		if (bReview) {
+			Fact(TEXT("WHY REVIEW"), Why, TEXT("Possibly used. Clean project keeps it until you mark it unused, delete or exclude it"));
+		}
+		else {
+			Fact(TEXT("WHY USED"), Why);
+		}
 
 		if (NumRoutes > 0 && !(NumRoutes == 1 && Routes[0].Steps == 0)) {
 			const TSharedRef<SWrapBox> Kept = Line();
@@ -1684,35 +1707,20 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 			}
 		}
 
-		if (Retained.Num() > 0) {
-			const int32 Others = Retained.Num() - 1;
+		if (bReview) AddDeleted();
+		if (Retained.Num() > 1) {
 			int64 Size = 0;
-			for (const int32 Node : Retained) Size += Model.Sizes[Node];
-			const TSharedRef<SWrapBox> Deleted = Line();
-			if (Others > 0) {
-				Add(Deleted, PjcInspectorNumber(PjcFormat::Count(Others)));
-				Add(
-					Deleted,
-					PjcInspectorText(Others == 1 ? TEXT("other asset becomes unused \u00B7 frees") : TEXT("other assets become unused \u00B7 frees"))
-				);
+			for (int32 Index = 1; Index < Retained.Num(); ++Index) {
+				Size += Model.Sizes[Retained[Index]];
+				if (OpenList == EOpenList::UnusedAfter) GoesWith.Add(Retained[Index]);
 			}
-			else {
-				Add(Deleted, PjcInspectorText(TEXT("Nothing else becomes unused \u00B7 frees")));
-			}
-			Add(Deleted, PjcInspectorNumber(PjcFormat::Size(Size)));
-			Add(Deleted, ShowButton(Others));
-			Fact(TEXT("IF DELETED"), Deleted, TEXT("Assets that only it keeps used. They are deleted with it"));
-			for (int32 Index = 1; Index < Retained.Num(); ++Index) GoesWith.Add(Retained[Index]);
+			const TSharedRef<SWrapBox> After = Line();
+			Add(After, PjcInspectorNumber(PjcFormat::Count(Retained.Num() - 1)));
+			Add(After, PjcInspectorText(Retained.Num() == 2 ? TEXT("other asset \u00B7") : TEXT("other assets \u00B7")));
+			Add(After, PjcInspectorNumber(PjcFormat::Size(Size)));
+			Add(After, ShowButton(Retained.Num() - 1, EOpenList::UnusedAfter));
+			Fact(TEXT("UNUSED AFTER"), After, TEXT("Assets that only it keeps used. They become unused without it. Delete does not remove them"));
 		}
-	}
-
-	if (FocusNode != INDEX_NONE && Result.GetStatus(Focus) == EPjcAssetStatus::Review) {
-		const FPjcAssetUsage* Usage = Result.Usage.Find(Focus);
-		const TSharedRef<SWrapBox> Review = Line();
-		const FString Text = Usage && FPjcScanResult::IsReviewReason(Usage->Reason) ? UPjcSubsystem::GetUsageReasonText(*Usage)
-																					: TEXT("Used only through assets to review");
-		Add(Review, PjcInspectorText(Text + TEXT(" \u00B7 Clean project keeps it. Delete or exclude it"), TEXT("ProjectCleaner.Color.Review")));
-		Fact(TEXT("REVIEW"), Review);
 	}
 
 	// what if a user did not use it
@@ -1788,7 +1796,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 		Fact(TEXT("KEPT BY"), Keep, TEXT("Assets that keep the selected assets used"));
 	}
 
-	if (bDeleteList && GoesWith.Num() > 0) {
+	if (GoesWith.Num() > 0) {
 		const TSharedRef<SVerticalBox> List = SNew(SVerticalBox);
 		for (int32 Index = 0; Index < GoesWith.Num() && Index < PjcInspectorMaxList; ++Index) {
 			const int32 Node = GoesWith[Index];
