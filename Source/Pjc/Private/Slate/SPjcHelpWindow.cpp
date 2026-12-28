@@ -269,7 +269,7 @@ void SPjcHelpWindow::Construct(const FArguments& InArgs) {
 						.ForegroundColor(FSlateColor::UseForeground())
 #endif
 						.ContentPadding(FMargin {14.0f, 3.0f})
-						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Collects useful info and shows it. You choose what goes into the GitHub issue"))))
+						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Prepares a bug report. You choose what to include"))))
 						.OnClicked_Lambda([this]() {
 							Close(true);
 							return FReply::Handled();
@@ -497,7 +497,7 @@ void SPjcReportWindow::Construct(const FArguments& InArgs) {
 				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 8.0f, 0.0f, 0.0f})
 				[
 					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("Project Cleaner sends nothing. You post the report yourself. GitHub issues are public, so check the preview first.")))
+					.Text(FText::FromString(TEXT("Nothing is sent automatically. GitHub issues are public. Check the preview before you post.")))
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 					.AutoWrapText(true)
 				]
