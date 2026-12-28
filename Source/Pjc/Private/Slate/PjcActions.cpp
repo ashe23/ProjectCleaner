@@ -79,13 +79,17 @@ namespace PjcActions
 
 	bool SaveForDelete(bool* OutSaved) {
 		if (OutSaved) *OutSaved = false;
-		if (NumDirty() == 0) return true;
+		if (NumDirty() == 0) {
+			UPjcSubsystem::ReadSavedFiles();
+			return true;
+		}
 
 		if (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
 			const TCHAR* Unsaved = TEXT("Save all assets before you delete. Nothing was deleted.");
 			UPjcSubsystem::ShowNotificationWithOutputLog(Unsaved, SNotificationItem::CS_Fail, 5.0f);
 			return false;
 		}
+		UPjcSubsystem::ReadSavedFiles();
 		if (OutSaved) *OutSaved = true;
 		return true;
 	}

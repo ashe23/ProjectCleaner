@@ -161,6 +161,9 @@ namespace
 	FPjcScanResult LastScan;
 	UPjcSubsystem::FPjcDelegateScanFinished ScanFinished;
 	FPjcProjectChanges ProjectChanges;
+	// files saved since the asset registry last read them: it reads a saved file only some frames later
+	TSet<FString> FilesSaved;
+	int32 NumSaves = 0;
 	// packages that got dirty, the engine's list is checked only while this is not empty
 	TSet<TWeakObjectPtr<UPackage>> PackagesDirty;
 	uint64 UnsavedFrame = MAX_uint64;
@@ -508,6 +511,17 @@ bool UPjcSubsystem::HasUnsavedAssets() {
 	return bUnsaved;
 }
 
+void UPjcSubsystem::ReadSavedFiles() {
+	IAssetRegistry& Registry = GetModuleAssetRegistry().Get();
+	if (FilesSaved.Num() == 0 || Registry.IsLoadingAssets()) return;
+
+	const TArray<FString> Files = FilesSaved.Array().FilterByPredicate([](const FString& File) {
+		return FPaths::FileExists(File);
+	});
+	FilesSaved.Reset();
+	if (Files.Num() > 0) Registry.ScanFilesSynchronous(Files, true);
+}
+
 bool UPjcSubsystem::KnowsReferences() {
 	const TCHAR* CommandLine = FCommandLine::Get();
 	if (!FParse::Param(CommandLine, TEXT("NoDependsGathering")) || FParse::Param(CommandLine, TEXT("ForceDependsGathering"))) return true;
@@ -558,6 +572,12 @@ void UPjcSubsystem::OnAssetRenamedEvent(const FAssetData& Asset, const FString& 
 
 void UPjcSubsystem::OnPackageSavedEvent(const FString& Filename, UObject* Package) {
 	const FName PackageName = Package ? Package->GetOutermost()->GetFName() : NAME_None;
+	// not an autosave, which goes to another file
+	FString SavedAs;
+	if (FPackageName::TryConvertFilenameToLongPackageName(Filename, SavedAs) && PackageName.ToString().Equals(SavedAs)) {
+		FilesSaved.Add(FPaths::ConvertRelativePathToFull(Filename));
+		++NumSaves;
+	}
 	if (!PackageName.IsNone() && IsProjectChange(PackageName)) {
 		ProjectChanges.Add(ProjectChanges.NumSaved, PackageName);
 	}
@@ -650,6 +670,7 @@ void UPjcSubsystem::GetAssetsFolderLabelOnly(TArray<FAssetData>& Assets, const b
 bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 	if (GetModuleAssetRegistry().Get().IsLoadingAssets() || !KnowsReferences()) return false;
 
+	ReadSavedFiles();
 	const double StartTime = FPlatformTime::Seconds();
 	PjcScanProgress = Progress;
 	ON_SCOPE_EXIT {
@@ -1014,6 +1035,8 @@ bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 bool UPjcSubsystem::ApplyExclusionsInPlace() {
 	FPjcScanResult& Result = LastScan;
 	if (!Result.IsValid() || GetModuleAssetRegistry().Get().IsLoadingAssets()) return false;
+
+	ReadSavedFiles();
 
 	// the rules changed: excluded classes and their subclasses are found again
 	PjcExclusionClassPaths.Reset();
@@ -2993,6 +3016,7 @@ bool UPjcSubsystem::PrepareDelete() {
 		return false;
 	}
 
+	ReadSavedFiles();
 	return true;
 }
 

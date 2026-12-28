@@ -144,6 +144,10 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// make an asset used (an actor placed in an unsaved level)
 	static bool HasUnsavedAssets();
 
+	// Lets the asset registry read the files saved since the last call. It does it some frames after a save by itself, a
+	// scan before that misses the new references
+	static void ReadSavedFiles();
+
 	// False with -NoDependsGathering: the asset registry has no references then, so used assets look unused
 	static bool KnowsReferences();
 
