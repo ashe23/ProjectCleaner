@@ -53,17 +53,17 @@ namespace
 			OutKey = PjcIssueCauseRevisionControl;
 			OutColor = TEXT("ProjectCleaner.Color.Yellow");
 			if (Holder.StartsWith(TEXT("checked out"))) {
-				OutToDo = TEXT("Wait for the checkout to end, then clean again");
+				OutToDo = TEXT("Wait until it is checked in, then clean again");
 			}
 			else if (Holder.StartsWith(TEXT("not at the latest"))) {
-				OutToDo = TEXT("Get the latest revision, then clean again");
+				OutToDo = TEXT("Sync to latest revision, then clean again");
 			}
 			else if (Holder.StartsWith(TEXT("used by "))) {
 				// "used by SM_Ramp, which revision control keeps"
 				FString User = Holder.Mid(8);
 				int32 Comma = INDEX_NONE;
 				if (User.FindChar(TEXT(','), Comma)) User = User.Left(Comma);
-				OutToDo = TEXT("It goes with ") + User;
+				OutToDo = TEXT("Deleted together with ") + User;
 			}
 			else {
 				OutToDo = TEXT("Check its state in revision control");
@@ -86,7 +86,7 @@ namespace
 		OutColor = TEXT("ProjectCleaner.Color.Red");
 		// "in memory by <object>" from the delete, else what holds it
 		OutReason = (Holder.StartsWith(TEXT("in memory by ")) ? TEXT("Held ") : TEXT("Held by ")) + Holder;
-		OutToDo = TEXT("Close what uses it and clean again, or use Force delete");
+		OutToDo = TEXT("Close editors that use it and clean again, or use Force delete");
 	}
 	const FName PjcIssueColCheck {TEXT("Check")};
 
@@ -278,7 +278,7 @@ namespace
 		const bool bOutside = bCue && RootUsage->Detail.Contains(TEXT("outside"));
 		const bool bEngine = RootUsage && RootUsage->Reason == EPjcUsageReason::EngineContentOnly;
 		const bool bFolder = RootUsage && RootUsage->Reason == EPjcUsageReason::FolderInCode;
-		OutKey = bCue ? TEXT("Cue never fired")
+		OutKey = bCue ? TEXT("Cue not triggered")
 			: bEngine ? TEXT("Engine content only")
 			: bFolder ? TEXT("Folder in code")
 					  : TEXT("Packaged by last cook");
@@ -290,12 +290,12 @@ namespace
 			return;
 		}
 		// clang-format off
-		const TCHAR* CookTip = TEXT("The scan finds nothing that uses it, but the last cook includes it. ")
-			TEXT("The game can load it in a way the scan does not see.");
-		const TCHAR* CueTip = TEXT("GameplayCue notify. No used asset, C++ file or config file names its tag. ")
-			TEXT("The game can also build tags at runtime.");
+		const TCHAR* CookTip = TEXT("No references were found, but last cook packaged it. ")
+			TEXT("The game may load it at runtime.");
+		const TCHAR* CueTip = TEXT("GameplayCue notify. Its tag was not found in used assets, C++ or config files. ")
+			TEXT("The game may build tags at runtime.");
 		// clang-format on
-		const TCHAR* OutsideTip = TEXT("GameplayCue notify outside the cue notify paths. The cue manager never loads it by its tag.");
+		const TCHAR* OutsideTip = TEXT("GameplayCue notify outside the cue notify paths. GameplayCue manager does not load it.");
 		FString Detail = RootUsage ? RootUsage->Detail : FString {};
 		int32 Comma = INDEX_NONE;
 		if (bCue && Detail.FindChar(TEXT(','), Comma)) {
@@ -304,15 +304,15 @@ namespace
 		if (bEngine) {
 			OutReason = OutKey;
 			OutDetail = TEXT("Referenced by ") + FPackageName::GetShortName(Detail);
-			OutTip = TEXT("Nothing in your project uses this asset. Only the engine asset ") + Detail + TEXT(" references it.");
+			OutTip = TEXT("Not used by the project. Referenced only by engine asset ") + Detail + TEXT(" references it.");
 			return;
 		}
 		if (bFolder) {
 			OutReason = OutKey;
 			OutDetail = Detail;
 			// clang-format off
-			OutTip = TEXT("Code names the folder of this asset in ") + Detail + TEXT(". ")
-				TEXT("The code can add the asset name at runtime. The scan cannot see this. Nothing else uses the asset.");
+			OutTip = TEXT("Asset folder is used in ") + Detail + TEXT(". ")
+				TEXT("Code may load assets from this folder at runtime. No other references were found.");
 			// clang-format on
 			return;
 		}
@@ -478,7 +478,7 @@ void SPjcTabIssues::RebuildRows() {
 					Row->Size = Result.GetSize(Asset.PackageName);
 					Row->Cells = {Row->Reason, TEXT("Clean project deletes it"), PjcFormat::Size(Row->Size)};
 					Row->CellColors = {TEXT("ProjectCleaner.Color.Red"), TEXT("ProjectCleaner.Color.Gray"), NAME_None};
-					Row->ToolTip = Row->Id + TEXT("\nYou marked it unused. Remove mark moves it back to Assets to review");
+					Row->ToolTip = Row->Id + TEXT("\nMarked unused by hand. Remove mark returns it to Assets to review");
 					AllRows.Add(Row);
 					continue;
 				}
@@ -662,20 +662,20 @@ TArray<SPjcTabIssues::FColumn> SPjcTabIssues::GetColumns() const {
 	switch (Category) {
 		case EPjcIssueCategory::Review :
 			Add(TEXT("Asset"), 0.0f, 1.0f, false, false);
-			Add(TEXT("Reason"), 170.0f, 0.0f, false, false, TEXT("Why the scan is not sure"));
+			Add(TEXT("Reason"), 170.0f, 0.0f, false, false, TEXT("Reason for review"));
 			Add(TEXT("Detail"), 0.0f, 0.6f, false, false);
 			Add(TEXT("Size"), 90.0f, 0.0f, true, true);
 			break;
 		case EPjcIssueCategory::Failed :
 			Add(TEXT("Asset"), 0.0f, 1.0f, false, false);
-			Add(TEXT("Reason"), 0.0f, 0.8f, false, false, TEXT("Why the last delete could not remove it"));
+			Add(TEXT("Reason"), 0.0f, 0.8f, false, false, TEXT("Reason the delete failed"));
 			Add(TEXT("What to do"), 0.0f, 0.8f, false, false);
 			Add(TEXT("Size"), 90.0f, 0.0f, true, true);
 			break;
 		case EPjcIssueCategory::Redirectors :
 			Add(TEXT("Redirector"), 0.0f, 1.0f, false, false);
-			Add(TEXT("Points to"), 0.0f, 0.8f, false, false, TEXT("The asset it points to"));
-			Add(TEXT("Used by"), 80.0f, 0.0f, true, true, TEXT("Assets that still point through it"));
+			Add(TEXT("Points to"), 0.0f, 0.8f, false, false, TEXT("Target asset"));
+			Add(TEXT("Used by"), 80.0f, 0.0f, true, true, TEXT("Assets that use the redirector"));
 			Add(TEXT("State"), 130.0f, 0.0f, false, false);
 			break;
 		case EPjcIssueCategory::External :
@@ -683,7 +683,7 @@ TArray<SPjcTabIssues::FColumn> SPjcTabIssues::GetColumns() const {
 			Add(TEXT("Type"), 80.0f, 0.0f, false, true);
 			Add(TEXT("Size"), 90.0f, 0.0f, true, true);
 			if (bKept) {
-				Add(TEXT("Kept by"), 220.0f, 0.0f, false, false, TEXT("Why the plugin never deletes it"));
+				Add(TEXT("Kept by"), 220.0f, 0.0f, false, false, TEXT("Reason the file is kept"));
 			}
 			else {
 				Add(TEXT("Folder"), 0.0f, 0.7f, false, false);
@@ -856,7 +856,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeCategories() {
 	const FEntry Entries[] = {
 	  {		EPjcIssueCategory::Review,
 	   TEXT("Assets to review"),
-	   TEXT("Assets the scan is not sure about. Clean project keeps them until you mark them unused or exclude them"),
+	   TEXT("Possibly used assets. Clean project keeps them until you mark them unused or exclude them"),
 	   TEXT("ProjectCleaner.Icon.Warning"),
 	   White							 },
 	  {EPjcIssueCategory::Redirectors,
@@ -881,7 +881,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeCategories() {
 	   TEXT("ProjectCleaner.Color.Muted")},
 	  {		EPjcIssueCategory::Failed,
 	   TEXT("Delete failed"),
-	   TEXT("Unused assets the last cleanup could not delete, with the reason and what to do"),
+	   TEXT("Unused assets that last cleanup could not delete"),
 	   TEXT("ProjectCleaner.Icon.DeleteFailed"),
 	   White							 },
 	};
@@ -1121,7 +1121,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			]
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
 			[
-				Button("ProjectCleaner.Menu.Inspect", TEXT("Inspect"), TEXT("Shows in the Inspector why the scan is not sure"),
+				Button("ProjectCleaner.Menu.Inspect", TEXT("Inspect"), TEXT("Shows the reason in the Inspector"),
 					Is(EPjcIssueCategory::Review), [this]() { return GetSelected().Num() == 1; }, [this]() {
 						const TArray<FRowPtr> Selected = GetSelected();
 						if (Selected.Num() == 1) PjcTabs::Inspect(TabManager, Selected[0]->Package);
@@ -1263,7 +1263,7 @@ FText SPjcTabIssues::GetTitle() const {
 FText SPjcTabIssues::GetDescription() const {
 	switch (Category) {
 		case EPjcIssueCategory::Redirectors :
-			return FText::FromString(TEXT("Redirectors in your project. Scan follows them. Fix resaves the assets that still use the old path."));
+			return FText::FromString(TEXT("Redirectors in your project. Fix resaves assets that use the old path and deletes the redirectors."));
 		case EPjcIssueCategory::External :
 			{
 				const TCHAR* Kept = TEXT("Files in engine folders, staged folders or exclusions, or named in source or config. ")
@@ -1275,10 +1275,10 @@ FText SPjcTabIssues::GetDescription() const {
 		case EPjcIssueCategory::Corrupted : return FText::FromString(TEXT("Asset files the engine cannot load. The plugin can only delete them."));
 		case EPjcIssueCategory::Empty :		return FText::FromString(TEXT("Folders without assets or files. Moved assets often leave them."));
 		case EPjcIssueCategory::Review :
-			return FText::FromString(TEXT("The scan is not sure about them. Clean project keeps them until you mark them unused or exclude them."));
+			return FText::FromString(TEXT("Possibly used assets. Clean project keeps them until you mark them unused or exclude them."));
 		case EPjcIssueCategory::Failed :
-			return FText::FromString(TEXT("Unused assets the last delete could not remove. Each row tells why and what to do. ")
-										 TEXT("Kept until the next delete or an editor restart."));
+			return FText::FromString(TEXT("Unused assets that could not be deleted. ")
+										 TEXT("The list is cleared by the next delete or an editor restart."));
 	}
 	return FText::GetEmpty();
 }
@@ -1387,7 +1387,7 @@ void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 		FPjcFixView View;
 		View.Title = Num > 0 ? TEXT("Fix ") + PjcIssuePlural(Num, TEXT("redirector")) : FString {TEXT("Fix redirectors")};
 		if (Num == 0) {
-			View.Lead = TEXT("None of them can be fixed safely. The reasons are below.");
+			View.Lead = TEXT("None of them can be fixed safely. See the reasons below.");
 		}
 		else if (Plan.Users.Num() > 0) {
 			const FString Which = Num == 1 ? FString {TEXT("the redirector")} : TEXT("the ") + PjcIssuePlural(Num, TEXT("redirector"));
@@ -1395,7 +1395,7 @@ void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 			View.Lead = FString::Printf(TEXT("Resaves %s so they point to the real asset, then deletes %s."), *Resaved, *Which);
 		}
 		else {
-			View.Lead = Num == 1 ? TEXT("Nothing points through it. Fix deletes it.") : TEXT("Nothing points through them. Fix deletes them.");
+			View.Lead = Num == 1 ? TEXT("Not referenced. Fix deletes it.") : TEXT("Not referenced. Fix deletes them.");
 		}
 		View.Stats.Add(PjcIssueStat(Num, TEXT("deleted"), TEXT("ProjectCleaner.Color.Text")));
 		View.Stats.Add(PjcIssueStat(Plan.Users.Num(), TEXT("resaved"), TEXT("ProjectCleaner.Color.Link")));
@@ -1482,8 +1482,8 @@ void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 			Option.Value = &bDeleteEmptyFolders;
 		}
 		if (bTeam && Num > 0) {
-			View.WarningTitle = TEXT("Team project?");
-			View.Warning = TEXT("Fix after everyone has checked in. Work that is not submitted can still use the old paths.");
+			View.WarningTitle = TEXT("Team projects");
+			View.Warning = TEXT("Fix redirectors after everyone has checked in. Unsubmitted work may still use the old paths.");
 		}
 		View.Confirm = Num > 0 ? TEXT("Fix ") + PjcFormat::Count(Num) : FString {TEXT("Fix")};
 		View.bConfirmEnabled = Num > 0;
@@ -1676,11 +1676,7 @@ void SPjcTabIssues::ShowFixResult(const FPjcRedirectorFixResult& Result) {
 		// assets resaved but no redirector deleted: part of the work is done, a fix again finishes it
 		View.Title = NumDeleted > 0 ? Fixed : FString {Result.NumResaved > 0 ? TEXT("Partly fixed") : TEXT("Nothing was fixed")};
 		const TCHAR* Stay = NumKept == 1 ? TEXT("stays") : TEXT("stay");
-		View.Lead = FString::Printf(
-			TEXT("%s %s. The project still works. A redirector that stays keeps its old path pointing to the real asset."),
-			*PjcIssuePlural(NumKept, TEXT("redirector")),
-			Stay
-		);
+		View.Lead = FString::Printf(TEXT("%s %s. Remaining redirectors still work."), *PjcIssuePlural(NumKept, TEXT("redirector")), Stay);
 		View.Stats.Add(PjcIssueStat(NumDeleted, TEXT("deleted"), TEXT("ProjectCleaner.Color.Text")));
 		View.Stats.Add(PjcIssueStat(Result.NumResaved, TEXT("resaved"), TEXT("ProjectCleaner.Color.Link")));
 		if (Result.NumRedirects > 0) {
@@ -1774,25 +1770,25 @@ void SPjcTabIssues::RebuildFilters() {
 	const FLinearColor Accent = PjcWidgets::GetColor("ProjectCleaner.Color.Accent");
 
 	if (Category == EPjcIssueCategory::Failed && FailedCauses.Num() > 0) {
-		AddHeading(TEXT("CAUSE FILTERS"), TEXT("Why the last delete could not remove them"));
-		AddPill(FString {}, TEXT("All"), TEXT("Every asset the last delete could not remove"), Accent, GetCount(EPjcIssueCategory::Failed));
+		AddHeading(TEXT("CAUSE FILTERS"), TEXT("Filters by reason the delete failed"));
+		AddPill(FString {}, TEXT("All"), TEXT("All assets that could not be deleted"), Accent, GetCount(EPjcIssueCategory::Failed));
 		TArray<FString> Keys;
 		FailedCauses.GenerateKeyArray(Keys);
 		Keys.Sort();
 		for (const auto& Key : Keys) {
 			FName Color = TEXT("ProjectCleaner.Color.Red");
-			FString ToolTip = TEXT("A live object in the editor still holds them. Force delete clears those references.");
+			FString ToolTip = TEXT("Still in use by the editor. Force delete clears these references.");
 			if (Key == PjcIssueCauseRevisionControl) {
 				Color = TEXT("ProjectCleaner.Color.Yellow");
 				ToolTip = TEXT("Checked out by someone else, not at the latest revision, or used by such an asset. Force delete cannot remove them.");
 			}
 			else if (Key == TEXT("Referenced")) {
 				Color = TEXT("ProjectCleaner.Color.Link");
-				ToolTip = TEXT("A saved asset that stays references them. Force delete leaves that asset with a broken reference.");
+				ToolTip = TEXT("Referenced by another saved asset. Force delete breaks this reference.");
 			}
 			else if (Key == TEXT("Other")) {
 				Color = TEXT("ProjectCleaner.Color.Gray");
-				ToolTip = TEXT("The editor did not delete them. The Output Log tells more.");
+				ToolTip = TEXT("Not deleted by the editor. See the Output Log.");
 			}
 			AddPill(Key, Key, ToolTip, PjcWidgets::GetColor(Color), FailedCauses[Key]);
 		}
@@ -1801,7 +1797,7 @@ void SPjcTabIssues::RebuildFilters() {
 
 	const int32 NumMarked = Result.MarkedUnusedRoots.Num();
 	if (Category == EPjcIssueCategory::Review && (NumReview > 0 || NumMarked > 0)) {
-		AddHeading(TEXT("REASON FILTERS"), TEXT("Why the scan is not sure about them"));
+		AddHeading(TEXT("REASON FILTERS"), TEXT("Filters by reason for review"));
 		AddPill(FString {}, TEXT("All"), TEXT("Every asset to review"), Accent, NumReview);
 		TArray<FString> Keys;
 		ReviewReasons.GenerateKeyArray(Keys);
@@ -1902,7 +1898,7 @@ void SPjcTabIssues::RebuildFilters() {
 			// clang-format off
 			FilterBox->AddSlot().AutoHeight().Padding(FMargin {10.0f, 6.0f, 10.0f, 5.0f})
 			[
-				PjcWidgets::MakeFilterHeading(FText::FromString(TEXT("KEPT BY")), FText::FromString(TEXT("Why the plugin never deletes them")))
+				PjcWidgets::MakeFilterHeading(FText::FromString(TEXT("KEPT BY")), FText::FromString(TEXT("Filters by reason the files are kept")))
 			];
 			// clang-format on
 			AddPill(FString {}, TEXT("All"), TEXT("Every kept file"), Accent, Result.FilesExternalKept.Num());
@@ -1985,7 +1981,7 @@ TSharedPtr<SWidget> SPjcTabIssues::OnContextMenu() {
 				);
 			}
 			PjcWidgets::AddMenuEntry(
-				Menu, EPjcMenuIcon::Inspect, TEXT("Inspect"), TEXT("Shows why the scan is not sure"), Selected.Num() == 1, [this]() {
+				Menu, EPjcMenuIcon::Inspect, TEXT("Inspect"), TEXT("Shows the reason in the Inspector"), Selected.Num() == 1, [this]() {
 					const TArray<FRowPtr> Picked = GetSelected();
 					if (Picked.Num() == 1) PjcTabs::Inspect(TabManager, Picked[0]->Package);
 				}
@@ -2134,7 +2130,7 @@ void SPjcTabIssues::DeleteRows(const TArray<FRowPtr>& InRows) {
 		// the rest wait for revision control: checked out by someone else or not at the latest revision
 		PjcActions::ShowWarning(
 			FString::Printf(
-				TEXT("Deleted %s of %s. %s kept by revision control: get the latest or wait for the checkout to end"),
+				TEXT("Deleted %s of %s. %s kept by revision control. Sync to latest or wait until they are checked in"),
 				*PjcFormat::Count(NumDeleted),
 				*What,
 				*PjcFormat::Count(Kept.Num())

@@ -81,7 +81,7 @@ namespace PjcIssues
 			}
 			if (bOutside) {
 				const FString FromUsage = Usage ? UPjcSubsystem::GetUsageReasonText(*Usage) : FString {TEXT("Used by a level's actor files")};
-				Info.KeptBy = Outside.IsNone() ? FromUsage : TEXT("Used by ") + Outside.ToString() + TEXT(", which the scan leaves out");
+				Info.KeptBy = Outside.IsNone() ? FromUsage : TEXT("Used by ") + Outside.ToString() + TEXT(", not scanned");
 			}
 
 			const bool bUsersUnused = Info.UsedBy.Num() > 0 && !Info.UsedBy.ContainsByPredicate([&Result](const FName User) {
@@ -134,20 +134,20 @@ namespace PjcIssues
 
 	FString GetStateDescription(const EPjcRedirectorState State) {
 		switch (State) {
-			case EPjcRedirectorState::InUse :		  return TEXT("Assets still point through it. Fix resaves them, then deletes the redirector.");
-			case EPjcRedirectorState::NotReferenced : return TEXT("Nothing points through it. Fix deletes it.");
+			case EPjcRedirectorState::InUse :		  return TEXT("Assets still use the old path. Fix resaves them and deletes the redirector.");
+			case EPjcRedirectorState::NotReferenced : return TEXT("Not referenced. Fix deletes it.");
 			case EPjcRedirectorState::TargetUnused :
-				return TEXT("Its target is unused. Clean project deletes it with the target. Fix deletes it now.");
+				return TEXT("Target asset is unused. Clean project deletes both. Fix deletes only the redirector.");
 			case EPjcRedirectorState::Broken :
-				return TEXT("Its target is missing. Assets that use it have broken references and need a manual repair.");
+				return TEXT("Target asset is missing. Assets that use the redirector have broken references. Use Repair.");
 			case EPjcRedirectorState::NamedInFiles :
-				return TEXT("C++, Python or config files name the old path. Deleting it breaks those files. ")
-					TEXT("Fix keeps it, unless you let Fix add a redirect for the old path to Config/DefaultEngine.ini.");
+				return TEXT("Old path is used in C++, Python or config files. Deleting the redirector breaks them. ")
+					TEXT("Fix keeps it, or adds a redirect to Config/DefaultEngine.ini if you allow it.");
 			case EPjcRedirectorState::UsedOutside :
-				return TEXT("Content outside the scan uses it (engine, other plugins, Developers folders, a level's actor files in UE 4.27). ")
-					TEXT("Fix cannot resave that content, so the redirector stays.");
+				return TEXT("Used by content outside the scan (engine, other plugins, Developers folders, level actor files in UE 4.27). ")
+					TEXT("Fix cannot resave this content and keeps the redirector.");
 			case EPjcRedirectorState::UsedByUnused :
-				return TEXT("Only unused assets point through it. Clean project deletes it with them. Fix resaves them and deletes it now.");
+				return TEXT("Used only by unused assets. Clean project deletes all of them. Fix resaves the assets and deletes only the redirector.");
 		}
 		return FString {};
 	}
