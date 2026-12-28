@@ -516,6 +516,8 @@ bool UPjcSubsystem::CloseAssetEditors() {
 }
 
 void UPjcSubsystem::OnPackageDirtyEvent(UPackage* Package) {
+	// the answer of this frame is old now
+	UnsavedFrame = MAX_uint64;
 	if (Package && Package->IsDirty()) PackagesDirty.Add(Package);
 }
 
