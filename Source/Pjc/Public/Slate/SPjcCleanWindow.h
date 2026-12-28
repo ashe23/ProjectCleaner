@@ -91,6 +91,9 @@ class SPjcCleanWindow final : public SCompoundWidget
 
 	// what stops the delete in the confirm step, empty when nothing does
 	FString GetBlockReason() const;
+	FText GetDeleteToolTip() const;
+	// No unused assets and no empty folders in the plan
+	bool IsNothingToDelete() const;
 	void ScanAgain();
 	void Run();
 	void SetStep(const int32 Step, const FString& Current);

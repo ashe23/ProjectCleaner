@@ -353,7 +353,7 @@ FText SPjcScanBar::GetStatusToolTip() const {
 
 bool SPjcScanBar::IsCleanEnabled() const {
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
-	return Result.IsValid() && !NeedsRescan() && Result.Unused.Num() > 0 && !UPjcSubsystem::HasUnsavedAssets();
+	return Result.IsValid() && !NeedsRescan() && Result.Unused.Num() + Result.FoldersEmpty.Num() > 0 && !UPjcSubsystem::HasUnsavedAssets();
 }
 
 FText SPjcScanBar::GetCleanToolTip() const {
@@ -366,6 +366,9 @@ FText SPjcScanBar::GetCleanToolTip() const {
 	}
 	if (UPjcSubsystem::HasUnsavedAssets()) {
 		return FText::FromString(TEXT("Unsaved assets. Save all, then scan again"));
+	}
+	if (Result.Unused.Num() + Result.FoldersEmpty.Num() == 0) {
+		return FText::FromString(TEXT("Nothing to delete. No unused assets or empty folders"));
 	}
 	return FText::FromString(TEXT("Deletes all unused assets and empty folders"));
 }

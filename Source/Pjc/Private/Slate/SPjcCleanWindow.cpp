@@ -285,12 +285,20 @@ FString SPjcCleanWindow::GetBlockReason() const {
 	FString VcsName;
 	FString VcsDetail;
 
+	if (IsNothingToDelete()) return TEXT("No unused assets or empty folders");
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) return TEXT("Wait for Asset Registry");
 	if (SPjcScanBar::NeedsRescan()) return TEXT("Scan results are outdated. Scan again");
 	if (Dirty.Num() > 0) return TEXT("Save and scan first");
 	if (!PjcCleanVersionControl(VcsName, VcsDetail) && !bBackup) return TEXT("Confirm you have a backup");
-	if (Plan.Assets.Num() == 0) return TEXT("Nothing to delete");
 	return FString {};
+}
+
+bool SPjcCleanWindow::IsNothingToDelete() const {
+	return Plan.Assets.Num() == 0 && Plan.NumFoldersEmpty == 0;
+}
+
+FText SPjcCleanWindow::GetDeleteToolTip() const {
+	return FText::FromString(GetBlockReason());
 }
 
 TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
@@ -380,7 +388,10 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 	}
 	FString VcsName;
 	FString VcsDetail;
-	if (PjcCleanVersionControl(VcsName, VcsDetail)) {
+	if (IsNothingToDelete()) {
+		// no delete, no backup to ask for
+	}
+	else if (PjcCleanVersionControl(VcsName, VcsDetail)) {
 		AddCheck(MakeCheck(ECheck::Ok, TEXT("Version control: ") + VcsName, VcsDetail, NoExtra));
 	}
 	else {
@@ -418,10 +429,12 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 	else {
 		AddCheck(MakeCheck(ECheck::Ok, TEXT("Asset Registry ready"), TEXT("All assets are discovered"), NoExtra));
 	}
-	const TCHAR* FailDetail = TEXT("Kept and listed in the result with the reason");
-	AddCheck(MakeCheck(ECheck::Info, TEXT("Assets that fail to delete"), FailDetail, NoExtra));
-	const TCHAR* EditorsDetail = TEXT("All open asset editors close before the delete");
-	AddCheck(MakeCheck(ECheck::Info, TEXT("Asset editors close first"), EditorsDetail, NoExtra));
+	if (Plan.Assets.Num() > 0) {
+		const TCHAR* FailDetail = TEXT("Kept and listed in the result with the reason");
+		AddCheck(MakeCheck(ECheck::Info, TEXT("Assets that fail to delete"), FailDetail, NoExtra));
+		const TCHAR* EditorsDetail = TEXT("All open asset editors close before the delete");
+		AddCheck(MakeCheck(ECheck::Info, TEXT("Asset editors close first"), EditorsDetail, NoExtra));
+	}
 	// redirectors never block Clean: the scan follows them, so nothing used is deleted through one
 	if (Plan.NumRedirectorsLeft > 0) {
 		const auto OnRedirectors = [this]() {
@@ -434,7 +447,8 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 	}
 
 	const FString Kept = TEXT("Kept: ") + PjcFormat::Count(Plan.NumExcluded) + TEXT(" excluded \u00B7 all used, editor only and Review assets");
-	const FString DeleteLabel = FString::Printf(TEXT("Delete %s assets"), *PjcFormat::Count(Plan.Assets.Num()));
+	const FString DeleteLabel = TEXT("Delete ")
+		+ (Plan.Assets.Num() > 0 ? PjcFormat::Plural(Plan.Assets.Num(), TEXT("asset")) : PjcFormat::Plural(Plan.NumFoldersEmpty, TEXT("folder")));
 
 	// clang-format off
 	return SNew(SVerticalBox)
@@ -444,13 +458,24 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 			+ SScrollBox::Slot().Padding(FMargin {16.0f, 12.0f, 16.0f, 8.0f})
 			[
 				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 4.0f, 0.0f, 12.0f})
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(IsNothingToDelete() ? TEXT("Nothing to delete") : TEXT("No unused assets")))
+					.Font(FPjcStyles::GetFont("Bold", 12))
+					.Visibility(Plan.Assets.Num() == 0 ? EVisibility::Visible : EVisibility::Collapsed)
+				]
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					MakeNumbers(Numbers)
+					SNew(SBox).Visibility(IsNothingToDelete() ? EVisibility::Collapsed : EVisibility::Visible)
+					[
+						MakeNumbers(Numbers)
+					]
 				]
 				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 12.0f})
 				[
 					SNew(SHorizontalBox)
+					.Visibility(Plan.Assets.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed)
 					+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(FMargin {0.0f, 0.0f, 14.0f, 0.0f})
 					[
 						MakeTotals(TEXT("Folders"), Plan.Folders, Plan.Size, true)
@@ -484,7 +509,8 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 					SNew(STextBlock)
 					.Text_Lambda([this]() {
 						const FString Reason = GetBlockReason();
-						return FText::FromString(Reason.IsEmpty() ? TEXT("Each asset is checked again before it is deleted") : Reason);
+						const TCHAR* Checked = Plan.Assets.Num() > 0 ? TEXT("Each asset is checked again before it is deleted") : TEXT("");
+						return FText::FromString(Reason.IsEmpty() ? FString {Checked} : Reason);
 					})
 					.ColorAndOpacity_Lambda([this]() {
 						return GetBlockReason().IsEmpty() ? FSlateColor::UseSubduedForeground() : FSlateColor {PjcWidgets::GetColor("ProjectCleaner.Color.Review")};
@@ -503,7 +529,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 						return FReply::Handled();
 					})
 					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("Cancel")))
+						SNew(STextBlock).Text(FText::FromString(IsNothingToDelete() ? TEXT("Close") : TEXT("Cancel")))
 					]
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
@@ -515,7 +541,9 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeConfirm() {
 #endif
 					.ButtonColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.UnusedFill"))
 					.ContentPadding(FMargin {12.0f, 2.0f})
+					.Visibility(IsNothingToDelete() ? EVisibility::Collapsed : EVisibility::Visible)
 					.IsEnabled_Lambda([this]() { return GetBlockReason().IsEmpty(); })
+					.ToolTip(PjcWidgets::MakeToolTip(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(this, &SPjcCleanWindow::GetDeleteToolTip))))
 					.OnClicked_Lambda([this]() {
 						Run();
 						return FReply::Handled();
