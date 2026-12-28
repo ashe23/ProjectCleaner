@@ -1079,8 +1079,14 @@ bool UPjcSubsystem::ApplyExclusionsInPlace() {
 	PjcExclusionClassNames.Reset();
 
 	TSet<FName> Scanned;
+	// localized copies (L10N) by their source: the game loads them in its place
+	TMap<FName, TArray<FName>> CopiesOf;
 	for (const auto& Asset : Result.Assets) {
 		Scanned.Add(Asset.PackageName);
+		const FString PackageName = Asset.PackageName.ToString();
+		if (FPackageName::IsLocalizedPackage(PackageName)) {
+			CopiesOf.FindOrAdd(FName {*FPackageName::GetSourcePackagePath(PackageName)}).Add(Asset.PackageName);
+		}
 	}
 
 	// every asset a rule matches now: listed in Excluded; the ones not used yet start the walk
@@ -1115,6 +1121,17 @@ bool UPjcSubsystem::ApplyExclusionsInPlace() {
 
 	// what they reference and is not kept yet: used through them, as the scan follows references from a root
 	IAssetRegistry& Registry = GetModuleAssetRegistry().Get();
+	const auto Reach = [&](const FName Package, const EPjcUsageReason Reason, const FName Parent) {
+		if (Reached.Contains(Package) || !Scanned.Contains(Package) || Result.IsInUse(Package)) return;
+
+		FPjcAssetUsage& Usage = Result.Usage.FindOrAdd(Package);
+		Usage.bUsed = true;
+		Usage.Reason = Reason;
+		Usage.Parent = Parent;
+		Usage.Detail.Reset();
+		Reached.Add(Package);
+		Queue.Add(Package);
+	};
 	TArray<FName> Deps;
 	for (int32 Head = 0; Head < Queue.Num(); ++Head) {
 		const FName Package = Queue[Head];
@@ -1122,18 +1139,12 @@ bool UPjcSubsystem::ApplyExclusionsInPlace() {
 		Registry.GetDependencies(Package, Deps);
 		Deps.Sort(FNameLexicalLess {});
 		for (const FName Dep : Deps) {
-			if (Reached.Contains(Dep) || !Scanned.Contains(Dep)) continue;
-
-			const EPjcAssetStatus Status = Result.GetStatus(Dep);
-			if (Status != EPjcAssetStatus::Unused && Status != EPjcAssetStatus::Review) continue;
-
-			FPjcAssetUsage& Usage = Result.Usage.FindOrAdd(Dep);
-			Usage.bUsed = true;
-			Usage.Reason = EPjcUsageReason::Dependency;
-			Usage.Parent = Package;
-			Usage.Detail.Reset();
-			Reached.Add(Dep);
-			Queue.Add(Dep);
+			Reach(Dep, EPjcUsageReason::Dependency, Package);
+		}
+		if (const TArray<FName>* Copies = CopiesOf.Find(Package)) {
+			for (const FName Copy : *Copies) {
+				Reach(Copy, EPjcUsageReason::Localized, Package);
+			}
 		}
 	}
 
