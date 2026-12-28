@@ -359,10 +359,10 @@ bool SPjcScanBar::IsCleanEnabled() const {
 FText SPjcScanBar::GetCleanToolTip() const {
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 	if (!Result.IsValid()) {
-		return FText::FromString(TEXT("Scan first"));
+		return FText::FromString(TEXT("Scan project first"));
 	}
 	if (NeedsRescan()) {
-		return FText::FromString(TEXT("Scan results are outdated. Scan again"));
+		return FText::FromString(TEXT("Scan results are outdated. Scan again first"));
 	}
 	if (UPjcSubsystem::HasUnsavedAssets()) {
 		return FText::FromString(TEXT("Unsaved assets. Save all, then scan again"));

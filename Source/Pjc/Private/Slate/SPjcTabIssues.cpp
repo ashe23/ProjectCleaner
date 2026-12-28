@@ -1075,6 +1075,11 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 		}
 		return Indices;
 	};
+	const auto CanFixSelected = [this, SelectedRedirectors]() {
+		return SelectedRedirectors().ContainsByPredicate([this](const int32 Index) {
+			return Redirectors[Index].CanFix();
+		});
+	};
 	const auto Label = [](const FName Brush, const TCHAR* Text, const FSlateColor& TextColor) -> TSharedRef<SWidget> {
 		// clang-format off
 		return SNew(SHorizontalBox)
@@ -1097,7 +1102,8 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 							const TCHAR* ToolTip,
 							TFunction<EVisibility()> Visible,
 							TFunction<bool()> Enabled,
-							TFunction<void()> OnClick
+							TFunction<void()> OnClick,
+							const TCHAR* Why = TEXT("Select items in the list first")
 						) -> TSharedRef<SWidget> {
 		// clang-format off
 		return SNew(SButton)
@@ -1106,7 +1112,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
 			.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
+			.ToolTip(PjcWidgets::MakeActionToolTip(ToolTip, Enabled, Why))
 			.Visibility_Lambda([Visible]() { return Visible(); })
 			.IsEnabled_Lambda([Enabled]() { return Enabled(); })
 			.OnClicked_Lambda([OnClick]() {
@@ -1118,15 +1124,18 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			];
 		// clang-format on
 	};
-	const auto DeleteButton = [&Label](const TCHAR* ToolTip, TFunction<EVisibility()> Visible, TFunction<bool()> Enabled, TFunction<void()> OnClick) {
-		// clang-format off
+	const TCHAR* Why = TEXT("Select items in the list first");
+	const TCHAR* WhyOne = TEXT("Select one asset first");
+	const auto DeleteButton
+		= [Why, &Label](const TCHAR* ToolTip, TFunction<EVisibility()> Visible, TFunction<bool()> Enabled, TFunction<void()> OnClick) {
+			  // clang-format off
 		return SNew(SButton)
 			.ButtonStyle(&FPjcStyles::Get().GetWidgetStyle<FButtonStyle>("ProjectCleaner.Button.DangerQuiet"))
 #if ENGINE_MAJOR_VERSION < 5
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
 			.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
+			.ToolTip(PjcWidgets::MakeActionToolTip(ToolTip, Enabled, Why))
 			.Visibility_Lambda([Visible]() { return Visible(); })
 			.IsEnabled_Lambda([Enabled]() { return Enabled(); })
 			.OnClicked_Lambda([OnClick]() {
@@ -1136,8 +1145,8 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			[
 				Label("ProjectCleaner.Menu.Delete", TEXT("Delete\u2026"), PjcWidgets::GetColor("ProjectCleaner.Color.DangerText"))
 			];
-		// clang-format on
-	};
+			  // clang-format on
+		  };
 	const auto DeletesHere = [this]() {
 		// assets to review are decided here, deleted in Assets and by Clean project
 		return (HasKept() && !bKept) || Category == EPjcIssueCategory::Empty ? EVisibility::Visible : EVisibility::Collapsed;
@@ -1202,7 +1211,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 					Is(EPjcIssueCategory::Review), [this]() { return GetSelected().Num() == 1; }, [this]() {
 						const TArray<FRowPtr> Selected = GetSelected();
 						if (Selected.Num() == 1) PjcTabs::Inspect(TabManager, Selected[0]->Package);
-					})
+					}, WhyOne)
 			]
 			// delete failed: the engine's Force Delete, never for what revision control keeps
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
@@ -1232,7 +1241,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 					Is(EPjcIssueCategory::Failed), [this]() { return GetSelected().Num() == 1; }, [this]() {
 						const TArray<FRowPtr> Selected = GetSelected();
 						if (Selected.Num() == 1) PjcTabs::Inspect(TabManager, Selected[0]->Package);
-					})
+					}, WhyOne)
 			]
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
 			[
@@ -1249,11 +1258,9 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 #endif
 				.ButtonColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Accent"))
 				.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Fixes the selected redirectors"))))
+				.ToolTip(PjcWidgets::MakeActionToolTip(TEXT("Fixes the selected redirectors"), CanFixSelected, TEXT("Select redirectors that can be fixed first")))
 				.Visibility_Lambda(Is(EPjcIssueCategory::Redirectors))
-				.IsEnabled_Lambda([this, SelectedRedirectors]() {
-					return SelectedRedirectors().ContainsByPredicate([this](const int32 Index) { return Redirectors[Index].CanFix(); });
-				})
+				.IsEnabled_Lambda(CanFixSelected)
 				.OnClicked_Lambda([this, SelectedRedirectors]() {
 					FixRedirectors(SelectedRedirectors());
 					return FReply::Handled();
@@ -1270,7 +1277,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 						TArray<int32> All;
 						for (int32 Index = 0; Index < Redirectors.Num(); ++Index) All.Add(Index);
 						FixRedirectors(All);
-					})
+					}, TEXT("No redirector can be fixed"))
 			]
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
 			[
@@ -1283,7 +1290,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 					[this, SelectedRedirectors]() {
 						const TArray<int32> Selected = SelectedRedirectors();
 						if (Selected.Num() == 1) RepairRedirector(Selected[0]);
-					})
+					}, TEXT("Select one broken redirector that assets use"))
 			]
 			// external files: exclude them by file, extension or folder
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
@@ -1293,7 +1300,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 #if ENGINE_MAJOR_VERSION < 5
 				.ForegroundColor(FSlateColor::UseForeground())
 #endif
-				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Excludes them by file, extension or folder in Config/DefaultEditor.ini. Clean project never deletes them"))))
+				.ToolTip(PjcWidgets::MakeActionToolTip(TEXT("Excludes them by file, extension or folder in Config/DefaultEditor.ini. Clean project never deletes them"), HasSelection, Why))
 				.Visibility_Lambda([this]() { return Category == EPjcIssueCategory::External && !bKept ? EVisibility::Visible : EVisibility::Collapsed; })
 				.IsEnabled_Lambda(HasSelection)
 				.OnGetMenuContent(this, &SPjcTabIssues::MakeExcludeMenu)
@@ -1305,7 +1312,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
 			[
 				Button("ProjectCleaner.Menu.Delete", TEXT("Delete all\u2026"), TEXT("Deletes every empty folder"), Is(EPjcIssueCategory::Empty),
-					[this]() { return AllRows.Num() > 0; }, [this]() { DeleteRows(AllRows); })
+					[this]() { return AllRows.Num() > 0; }, [this]() { DeleteRows(AllRows); }, TEXT("No empty folders"))
 			]
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
 			[

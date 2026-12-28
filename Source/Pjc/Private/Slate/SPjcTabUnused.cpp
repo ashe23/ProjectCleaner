@@ -2072,6 +2072,9 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 	const auto HasSelection = [this]() {
 		return ListView.IsValid() && GetView()->GetNumItemsSelected() > 0;
 	};
+	const auto HasOne = [this]() {
+		return ListView.IsValid() && GetView()->GetNumItemsSelected() == 1;
+	};
 	const auto ShownFor = [this](const bool bUnused, const bool bExcluded) {
 		return [this, bUnused, bExcluded]() {
 			const bool bExcludedShown = Set == EPjcAssetSet::Used && ReasonFilters.Contains(PjcUnusedReasonExcluded);
@@ -2174,7 +2177,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 					.ForegroundColor(FSlateColor::UseForeground())
 #endif
 					.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Deletes the selection and unused assets that reference it (Delete)"))))
+					.ToolTip(PjcWidgets::MakeActionToolTip(TEXT("Deletes the selection and unused assets that reference it (Delete)"), HasSelection, TEXT("Select assets first")))
 					.Visibility_Lambda(ShownFor(true, false))
 					.IsEnabled_Lambda(HasSelection)
 					.OnClicked_Lambda([this]() {
@@ -2199,7 +2202,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 						.ForegroundColor(FSlateColor::UseForeground())
 #endif
 						.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Excludes the selection, its folder or its class. Clean project never deletes them"))))
+						.ToolTip(PjcWidgets::MakeActionToolTip(TEXT("Excludes the selection, its folder or its class. Clean project never deletes them"), HasSelection, TEXT("Select assets first")))
 						.IsEnabled_Lambda(HasSelection)
 						.OnClicked_Lambda([ExcludeMenu]() {
 							if (const TSharedPtr<SMenuAnchor> Anchor = ExcludeMenu->Pin()) Anchor->SetIsOpen(!Anchor->IsOpen());
@@ -2229,7 +2232,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 					.ForegroundColor(FSlateColor::UseForeground())
 #endif
 					.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Removes the rules that keep the selection. Next scan shows their status without the rules"))))
+					.ToolTip(PjcWidgets::MakeActionToolTip(TEXT("Removes the rules that keep the selection. Next scan shows their status without the rules"), HasSelection, TEXT("Select assets first")))
 					.Visibility_Lambda(ShownFor(false, true))
 					.IsEnabled_Lambda(HasSelection)
 					.OnClicked_Lambda([this]() {
@@ -2267,8 +2270,8 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 					.ForegroundColor(FSlateColor::UseForeground())
 #endif
 					.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Shows in the Inspector why it is in the list"))))
-					.IsEnabled_Lambda([this]() { return ListView.IsValid() && GetView()->GetNumItemsSelected() == 1; })
+					.ToolTip(PjcWidgets::MakeActionToolTip(TEXT("Shows in the Inspector why it is in the list"), HasOne, TEXT("Select one asset first")))
+					.IsEnabled_Lambda(HasOne)
 					.OnClicked_Lambda([this]() {
 						InspectSelected();
 						return FReply::Handled();
@@ -2285,7 +2288,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 					.ForegroundColor(FSlateColor::UseForeground())
 #endif
 					.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Shows the selection in the Content Browser"))))
+					.ToolTip(PjcWidgets::MakeActionToolTip(TEXT("Shows the selection in the Content Browser"), HasSelection, TEXT("Select assets first")))
 					.IsEnabled_Lambda(HasSelection)
 					.OnClicked_Lambda([this]() {
 						BrowseSelected();

@@ -1,6 +1,7 @@
 // Copyright Ashot Barkhudaryan. All Rights Reserved.
 
 #include "Slate/PjcWidgets.h"
+#include "Slate/SPjcScanBar.h"
 #include "PjcUnused.h"
 #include "PjcFormat.h"
 #include "PjcShim.h"
@@ -111,6 +112,14 @@ namespace PjcWidgets
 
 	TSharedRef<SToolTip> MakeToolTip(const TAttribute<FText>& Text) {
 		return SNew(SPjcTextToolTip, Text);
+	}
+
+	TSharedRef<SToolTip> MakeActionToolTip(const FString& Text, TFunction<bool()> IsEnabled, const FString& Why) {
+		return MakeToolTip(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([Text, IsEnabled, Why]() {
+			if (SPjcScanBar::NeedsRescan()) return FText::FromString(TEXT("Scan results are outdated. Scan again first"));
+
+			return FText::FromString(IsEnabled() ? Text : Why);
+		})));
 	}
 
 	TSharedRef<SWidget> MakeFilteredOut(const TAttribute<FText>& Text, TFunction<void()> OnClear) {

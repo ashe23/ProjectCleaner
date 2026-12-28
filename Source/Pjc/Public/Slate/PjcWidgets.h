@@ -53,6 +53,9 @@ namespace PjcWidgets
 	// Tooltip with only text, in the same look; shows nothing while the text is empty
 	TSharedRef<SToolTip> MakeToolTip(const TAttribute<FText>& Text);
 
+	// Tooltip of an action: the text, or why its button is grey (the results are outdated, else Why)
+	TSharedRef<SToolTip> MakeActionToolTip(const FString& Text, TFunction<bool()> IsEnabled, const FString& Why);
+
 	// In the place of a list whose rows are all filtered out: how many are shown, and a link that clears the filters
 	TSharedRef<SWidget> MakeFilteredOut(const TAttribute<FText>& Text, TFunction<void()> OnClear);
 

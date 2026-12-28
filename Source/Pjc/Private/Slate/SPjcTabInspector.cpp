@@ -214,7 +214,8 @@ namespace
 		TFunction<bool()> Enabled,
 		TFunction<void()> OnClick,
 		const FSlateBrush* Icon = nullptr,
-		const bool bMenu = false
+		const bool bMenu = false,
+		const FString& Why = TEXT("The asset is not in the last scan")
 	) {
 		const FSlateColor TextColor = bDanger ? FSlateColor {PjcInspectorColor("ProjectCleaner.Color.DangerText")} : FSlateColor::UseForeground();
 		// clang-format off
@@ -247,7 +248,7 @@ namespace
 				.ForegroundColor(FSlateColor::UseForeground())
 #endif
 				.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
+				.ToolTip(PjcWidgets::MakeActionToolTip(ToolTip, Enabled, Why))
 				.IsEnabled_Lambda([Enabled]() { return Enabled(); })
 				.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
 				[
@@ -260,7 +261,7 @@ namespace
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
 			.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
-			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
+			.ToolTip(PjcWidgets::MakeActionToolTip(ToolTip, Enabled, Why))
 			.IsEnabled_Lambda([Enabled]() { return Enabled(); })
 			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
 			[
@@ -1407,8 +1408,9 @@ TSharedRef<SWidget> SPjcTabInspector::MakeToolbar() {
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 4.0f, 0.0f})
 		[
 			PjcInspectorToolButton("ProjectCleaner.Menu.Delete", TEXT("Delete\u2026"),
-				bDeletable ? TEXT("Deletes it and the unused assets that use it. Asks first") : TEXT("Only unused assets and assets to review are deleted here"),
-				true, [bDeletable]() { return bDeletable; }, [this]() { DeleteFocus(); })
+				TEXT("Deletes it and the unused assets that use it. Asks first"),
+				true, [bDeletable]() { return bDeletable; }, [this]() { DeleteFocus(); }, nullptr, false,
+				TEXT("Only unused assets and assets to review are deleted here"))
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 4.0f, 0.0f})
 		[
