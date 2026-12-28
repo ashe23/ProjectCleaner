@@ -3026,8 +3026,17 @@ bool UPjcSubsystem::DeleteAssets(
 	const bool bShowEditorNotification,
 	FPjcDeleteProgress* Progress
 ) {
+	// closing the asset editors can save assets: a new reference in them is not in the given list
+	const int32 NumSavesBefore = NumSaves;
 	if (!PrepareDelete()) return false;
 	if (Assets.Num() == 0) return true;
+	if (!IsRunningCommandlet() && NumSaves != NumSavesBefore) {
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Assets were saved before the delete. Nothing was deleted, scan again"));
+		if (bShowEditorNotification) {
+			ShowNotificationWithOutputLog(TEXT("Assets were saved. Scan again, then delete"), SNotificationItem::CS_Fail, 5.0f);
+		}
+		return false;
+	}
 
 	TArray<FAssetData> AssetsUnused = Assets;
 
