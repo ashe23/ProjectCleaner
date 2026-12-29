@@ -247,25 +247,18 @@ void SPjcScanBar::CleanProject() {
 
 	// the Clean window is modal and stops the engine tick that removes closed editor tabs: close them here, open the
 	// window on the next tick
-	if (!UPjcSubsystem::CloseAssetEditors()) {
-		const TCHAR* Open = TEXT("Close all asset editors, then clean again");
-		UPjcSubsystem::ShowNotificationWithOutputLog(Open, SNotificationItem::CS_Fail, 5.0f);
-		return;
-	}
-	GEditor->GetTimerManager()->SetTimerForNextTick([]() {
-		// an editor can ask about its changes after the close call
-		if (!UPjcSubsystem::CloseAssetEditors()) {
-			const TCHAR* Open = TEXT("Close all asset editors, then clean again");
-			UPjcSubsystem::ShowNotificationWithOutputLog(Open, SNotificationItem::CS_Fail, 5.0f);
-			return;
-		}
-		// closing an editor can change its asset (a compile, an applied edit): then Clean waits for a save and a scan
-		if (UPjcSubsystem::HasUnsavedAssets()) {
-			UE_LOG(LogProjectCleaner, Warning, TEXT("Clean project: closing the asset editors changed assets, save them and scan again"));
-			PjcActions::ShowWarning(TEXT("Some assets changed when their editors closed. Save them and scan again"));
-			return;
-		}
-		SPjcCleanWindow::Open();
+	const auto CloseEditors = []() {
+		if (UPjcSubsystem::CloseAssetEditors()) return true;
+
+		if (PjcProblems::Show(PjcProblems::MakeEditorsOpen())) CleanProject();
+		return false;
+	};
+	if (!CloseEditors()) return;
+
+	GEditor->GetTimerManager()->SetTimerForNextTick([CloseEditors]() {
+		// an editor can ask about its changes after the close call. Closing one can also change its asset (a compile, an
+		// applied edit): the window then asks for a save and a scan first
+		if (CloseEditors()) SPjcCleanWindow::Open();
 	});
 }
 

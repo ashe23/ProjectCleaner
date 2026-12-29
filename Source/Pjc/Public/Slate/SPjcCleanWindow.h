@@ -5,9 +5,10 @@
 #include "CoreMinimal.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "PjcClean.h"
+#include "PjcKept.h"
+#include "Slate/SPjcWindow.h"
 #include "Widgets/SCompoundWidget.h"
 
-class SBox;
 class SWindow;
 
 // What Clean project did, for its result step
@@ -20,24 +21,21 @@ struct FPjcCleanResult
 	// stopped after a batch, with the unused assets left
 	bool bStopped = false;
 	int32 NumLeft = 0;
-	int32 NumForced = 0;
 	// force deleted from disk, the editor still holds them
 	int32 NumInMemory = 0;
-	// name and what holds it
-	TArray<FString> NotDeleted;
-	// name and why revision control keeps it
-	TArray<FString> Blocked;
-	// the user canceled the loading before them
-	int32 NumNotTried = 0;
+	// what was not deleted, and why
+	TMap<FName, FPjcKept> Kept;
 	// used by now, not deleted
 	TArray<FName> Skipped;
 	// still on disk, they reference a deleted asset
 	TArray<FName> Broken;
+
+	int32 GetNumForceable() const;
 };
 
 /**
- * Clean project window, three steps in one modal window: what gets deleted with the checks before it, the progress
- * batch by batch (Stop ends after the running batch), and the result with what was not deleted and why.
+ * Clean project in one modal window: what gets deleted (or what must be done before it), the progress batch by batch (Stop
+ * ends after the running batch), and the result with what was not deleted and why.
  */
 class SPjcCleanWindow final : public SCompoundWidget
 {
@@ -58,9 +56,6 @@ class SPjcCleanWindow final : public SCompoundWidget
 	// @return false when there was none
 	static bool GetLastResult(int32& OutDeleted, int32& OutNotDeleted);
 
-	// What the last delete kept, as result lines: held by something (NotDeleted) or kept by revision control (Blocked)
-	static void FillNotDeleted(FPjcCleanResult& Result);
-
   private:
 
 	enum class EPhase : uint8
@@ -70,44 +65,35 @@ class SPjcCleanWindow final : public SCompoundWidget
 		Done,
 	};
 
-	// One line of the checks: icon kind, title, detail, and a widget on the right (button, check box)
-	enum class ECheck : uint8
-	{
-		Ok,
-		Warn,
-		Info,
-		None,
-	};
-
+	// Shows the current step, the window gets the size of its content
 	void Rebuild();
-	TSharedRef<SWidget> MakeConfirm();
-	TSharedRef<SWidget> MakeRun();
-	TSharedRef<SWidget> MakeDone();
-	static TSharedRef<SWidget> MakeCheck(const ECheck Kind, const FString& Title, const FString& Detail, const TSharedRef<SWidget>& Extra);
-	// Numbers (value, label, tooltip): the first two large, the first in red, the other two as lines on the right
-	static TSharedRef<SWidget> MakeNumbers(const TArray<TTuple<FString, FString, FString>>& Numbers);
-	// Folders or classes the delete frees space in: name, share, size, assets
-	static TSharedRef<SWidget>
-	MakeTotals(const FString& Title, const TArray<TPair<FString, FPjcOverview::FTotal>>& Totals, const int64 Size, const bool bFolders);
-	static TSharedRef<SWidget> MakeNote(const FString& Text, const bool bWarn);
+	FPjcWindowView MakeConfirm();
+	// What must be done before the delete: a scan, a save. Not set when nothing is in the way
+	TOptional<FPjcWindowView> MakeFirst();
+	FPjcWindowView MakeRun();
+	FPjcWindowView MakeDone();
+	// The assets, their folders and their classes, as tabs
+	TSharedRef<SWidget> MakeWhat();
+	static TSharedRef<SWidget> MakeTotals(const TArray<TPair<FString, FPjcOverview::FTotal>>& Totals, const int64 Size, const bool bFolders);
+	// Why assets were not deleted: how many for each reason, with the next step
+	TSharedRef<SWidget> MakeReasons() const;
 
-	// what stops the delete in the confirm step, empty when nothing does
-	FString GetBlockReason() const;
-	FText GetDeleteToolTip() const;
 	// No unused assets and no empty folders in the plan
 	bool IsNothingToDelete() const;
 	void ScanAgain();
 	void Run();
+	void ForceDelete();
 	void SetStep(const int32 Step, const FString& Current);
 	static void PumpUi();
 	void Close();
 
 	TWeakPtr<SWindow> Window;
-	TSharedPtr<SBox> Body;
 	EPhase Phase = EPhase::Confirm;
 	FPjcCleanPlan Plan;
 	TMap<FName, int64> Sizes;
-	bool bBackup = false;
+	// without version control the user must agree first
+	bool bAgreed = false;
+	int32 Tab = 0;
 	// a modal window blocks the editor, so the log opens after it closes
 	bool bOpenLogOnClose = false;
 

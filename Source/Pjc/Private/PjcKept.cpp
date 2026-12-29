@@ -45,6 +45,16 @@ FString FPjcKept::GetLogText() const {
 	}
 }
 
+FString FPjcKept::GetGroupText() const {
+	switch (Cause) {
+		case EPjcKeptCause::CheckedOut :	return TEXT("Checked out by others");
+		case EPjcKeptCause::UsedByBlocked : return TEXT("Used by assets that version control keeps");
+		case EPjcKeptCause::Referenced :	return TEXT("Used by assets that stay");
+		case EPjcKeptCause::InMemory :		return TEXT("In use by the editor");
+		default :							return GetText();
+	}
+}
+
 FString FPjcKept::GetToDo() const {
 	switch (Cause) {
 		case EPjcKeptCause::CheckedOut :	return TEXT("Wait for the check-in, then try again");

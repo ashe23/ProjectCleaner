@@ -21,6 +21,9 @@ namespace PjcProblems
 	// Unsaved assets stop a scan or a delete: the last button asks to save them again
 	FPjcWindowView MakeUnsaved(const bool bDelete);
 
+	// Clean project: asset editors that did not close
+	FPjcWindowView MakeEditorsOpen();
+
 	// The delete
 	FPjcWindowView MakeOutdated();
 	FPjcWindowView MakeStillUsed(const TArray<FAssetData>& Holders);

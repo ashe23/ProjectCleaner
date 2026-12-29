@@ -42,6 +42,8 @@ struct FPjcKept
 	FString GetText() const;
 	// The same inside a sentence, with the full path of the holder: for the log, which CI scripts read
 	FString GetLogText() const;
+	// One line for all assets with this cause: "Checked out by others"
+	FString GetGroupText() const;
 	// "Wait for the check-in, then clean again"
 	FString GetToDo() const;
 };

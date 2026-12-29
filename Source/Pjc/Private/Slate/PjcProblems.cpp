@@ -7,11 +7,13 @@
 #include "PjcFormat.h"
 #include "PjcSubsystem.h"
 // Engine Headers
+#include "Editor.h"
 #include "FileHelpers.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Misc/App.h"
 #include "Misc/Paths.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 
 namespace PjcProblems
 {
@@ -102,6 +104,22 @@ namespace PjcProblems
 		if (Assets.Num() > 0) View.Parts.Add({SNew(SPjcAssetList).Assets(Assets), true});
 		AddButton(View, TEXT("Cancel"));
 		AddButton(View, TEXT("Save and continue"), EPjcWindowButton::Main);
+		return View;
+	}
+
+	FPjcWindowView MakeEditorsOpen() {
+		TArray<FAssetData> Assets;
+		if (GEditor) {
+			for (UObject* Asset : GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->GetAllEditedAssets()) {
+				if (Asset) Assets.Add(FAssetData {Asset});
+			}
+		}
+		const FString Heading = Assets.Num() == 1 ? FString {TEXT("Close 1 asset editor first")} : FString {TEXT("Close all asset editors first")};
+		const TCHAR* Text = TEXT("They did not close by themselves. Nothing was deleted.");
+		FPjcWindowView View = MakeView(TEXT("Clean project"), TEXT("Lock"), TEXT("Yellow"), Heading, Text);
+		if (Assets.Num() > 0) View.Parts.Add({SNew(SPjcAssetList).Assets(Assets).CanOpen(true), true});
+		AddButton(View, TEXT("Cancel"));
+		AddButton(View, TEXT("Try again"), EPjcWindowButton::Main);
 		return View;
 	}
 
