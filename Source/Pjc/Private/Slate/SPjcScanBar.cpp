@@ -11,6 +11,7 @@
 #include "PjcShim.h"
 #include "PjcSubsystem.h"
 #include "Slate/PjcActions.h"
+#include "Slate/PjcProblems.h"
 #include "Pjc.h"
 #include "Editor.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -209,38 +210,29 @@ bool SPjcScanBar::NeedsRescan() {
 	return bProject || UPjcSubsystem::HasSettingsChanges() || FPjcScanDraft::IsChanged();
 }
 
-void SPjcScanBar::ScanProject(const bool bByUser) {
+void SPjcScanBar::ScanProject() {
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) {
-		const TCHAR* Discovering = TEXT("Asset Registry is still loading. Scan again when it has finished");
-		UPjcSubsystem::ShowNotificationWithOutputLog(Discovering, SNotificationItem::CS_Fail, 5.0f);
+		PjcProblems::Show(PjcProblems::MakeLoading());
 		return;
 	}
-
 	if (!UPjcSubsystem::KnowsReferences()) {
-		const TCHAR* NoReferences = TEXT("The editor runs with -NoDependsGathering. Start it without this option");
-		UPjcSubsystem::ShowNotificationWithOutputLog(NoReferences, SNotificationItem::CS_Fail, 8.0f);
+		PjcProblems::Show(PjcProblems::MakeNoReferences());
 		return;
 	}
-
-	if (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
-		const TCHAR* Unsaved = TEXT("Save all assets before you scan.");
-		UPjcSubsystem::ShowNotificationWithOutputLog(Unsaved, SNotificationItem::CS_Fail, 5.0f);
-		return;
+	while (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
+		if (!PjcProblems::Show(PjcProblems::MakeUnsaved(false))) return;
 	}
 
-	// the window closes when the scan ends, a notification says how it went (a failed scan the user started stays open)
-	const double StartTime = FPlatformTime::Seconds();
+	// the window closes when the scan ends, a notification says how it went
+	double StartTime = FPlatformTime::Seconds();
 	bool bCanceled = false;
-	const bool bScanned = SPjcScanWindow::Run(bByUser, &bCanceled);
-	if (!bScanned) {
-		if (!bByUser && !bCanceled) {
-			const TCHAR* Failed = TEXT("Scan failed \u00B7 results are from last scan");
-			UPjcSubsystem::ShowNotificationWithOutputLog(Failed, SNotificationItem::CS_Fail, 5.0f);
+	while (!SPjcScanWindow::Run(&bCanceled)) {
+		if (bCanceled) {
+			UPjcSubsystem::ShowNotification(TEXT("Scan canceled \u00B7 the last results stay"), SNotificationItem::CS_None, 3.0f);
+			return;
 		}
-		else if (!bByUser) {
-			UPjcSubsystem::ShowNotification(TEXT("Scan canceled \u00B7 results are from last scan"), SNotificationItem::CS_None, 3.0f);
-		}
-		return;
+		if (!PjcProblems::Show(PjcProblems::MakeScanFailed())) return;
+		StartTime = FPlatformTime::Seconds();
 	}
 	const FString Assets = PjcFormat::Plural(UPjcSubsystem::GetScanResult().Assets.Num(), TEXT("asset"));
 	const FString Message = FString::Printf(TEXT("Scanned %s in %.1f s"), *Assets, FPlatformTime::Seconds() - StartTime);
@@ -278,7 +270,7 @@ void SPjcScanBar::CleanProject() {
 }
 
 FReply SPjcScanBar::OnScanClicked() const {
-	ScanProject(true);
+	ScanProject();
 	return FReply::Handled();
 }
 
@@ -286,7 +278,7 @@ FReply SPjcScanBar::OnRescanClicked() const {
 	if (FPjcScanDraft::IsChanged()) {
 		FPjcScanDraft::Get().ApplyToSettings();
 	}
-	ScanProject(true);
+	ScanProject();
 	return FReply::Handled();
 }
 

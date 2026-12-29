@@ -651,7 +651,7 @@ void SPjcScanSettings::ConfirmReset() {
 	FPjcScanDraft::Get() = Defaults;
 	FPjcScanDraft::NotifyEdited();
 	FPjcScanDraft::Get().ApplyToSettings();
-	SPjcScanBar::ScanProject(true);
+	SPjcScanBar::ScanProject();
 }
 
 TSharedRef<SWidget>

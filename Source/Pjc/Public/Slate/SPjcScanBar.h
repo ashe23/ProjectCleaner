@@ -21,8 +21,8 @@ class SPjcScanBar final : public SCompoundWidget
 	virtual ~SPjcScanBar() override;
 
 	// Scans the project for every tool. Asks to save unsaved assets first, the scan reads them from disk. The Scan window
-	// closes when the scan ends; bByUser: a scan that failed stays open for the user to read
-	static void ScanProject(const bool bByUser = false);
+	// closes when the scan ends, another window says why a scan did not work
+	static void ScanProject();
 
 	// Opens the Clean project window: what gets deleted and the checks, the progress, the result
 	static void CleanProject();

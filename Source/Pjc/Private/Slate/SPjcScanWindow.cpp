@@ -4,16 +4,12 @@
 #include "Slate/PjcTabs.h"
 #include "Slate/PjcWidgets.h"
 #include "Slate/SPjcTable.h"
+#include "Slate/SPjcWindow.h"
 #include "PjcFormat.h"
 #include "PjcShim.h"
 #include "PjcStyles.h"
 // Engine Headers
 #include "Framework/Application/SlateApplication.h"
-#include "Misc/App.h"
-#include "Styling/CoreStyle.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
@@ -35,7 +31,7 @@ namespace
 	const FPjcScanWindowStep PjcScanWindowSteps[] = {
 		{TEXT("Asset Registry"), TEXT("Waits until Asset Registry finds all assets"), 0.5f},
 		{TEXT("Assets"), TEXT("Lists assets, folders and redirectors"), 0.5f},
-		{TEXT("Source & config"), TEXT("Searches C++, C#, Python and .ini files for asset paths"), 1.5f},
+		{TEXT("Code and settings"), TEXT("Searches C++, C#, Python and .ini files for asset paths"), 1.5f},
 		{TEXT("Rules"), TEXT("Primary assets, labels, editor assets, cinematics and exclusions"), 0.8f},
 		{TEXT("References"), TEXT("Follows references from every root"), 2.2f},
 		{TEXT("Files"), TEXT("External files, corrupted files and empty folders"), 0.7f},
@@ -91,142 +87,62 @@ void SPjcScanWindow::Construct(const FArguments& InArgs) {
 		}));
 	}
 
-	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
 	const FLinearColor Accent = PjcWidgets::GetColor("ProjectCleaner.Color.Accent");
 	const FLinearColor Ok = PjcWidgets::GetColor("ProjectCleaner.Color.Ok");
 	// clang-format off
-	ChildSlot
-	[
-		SNew(SBox).WidthOverride(PjcScanWindowWidth)
+	const TSharedRef<SWidget> Line = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.GroupBorder"))).Padding(0.0f)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {16.0f, 14.0f, 16.0f, 10.0f})
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 8.0f, 0.0f})
-					[
-						SNew(STextBlock)
-						.Text(FText::FromString(TEXT("\u2713")))
-						.Font(FPjcStyles::GetFont("Bold", 12))
-						.ColorAndOpacity(Ok)
-						.Visibility_Lambda([this]() { return bFinished && bScanned ? EVisibility::Visible : EVisibility::Collapsed; })
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text_Lambda([this]() {
-							const TCHAR* Done = bScanned ? TEXT("Scan finished") : (IsCanceled() ? TEXT("Scan canceled") : TEXT("Scan failed"));
-							return FText::FromString(bFinished ? Done : TEXT("Scanning project"));
-						})
-						.Font(FPjcStyles::GetFont("Bold", 12))
-					]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-					[
-						SNew(STextBlock).Text(FText::FromString(FApp::GetProjectName())).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {16.0f, 0.0f, 16.0f, 14.0f})
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SAssignNew(StatsBox, SBox)
-						[
-							MakeStats(false)
-						]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 10.0f, 0.0f, 0.0f})
-					[
-						SNew(SBox).HeightOverride(4.0f)
-						[
-							SNew(SProgressBar)
-							.Style(&FPjcStyles::Get().GetWidgetStyle<FProgressBarStyle>("ProjectCleaner.ProgressFlat"))
-							.BorderPadding(FVector2D {0.0f, 0.0f})
-							.FillColorAndOpacity_Lambda([this, Accent, Ok]() { return FSlateColor {bFinished && bScanned ? Ok : Accent}; })
-							.Percent_Lambda([this]() { return TOptional<float> {GetPercent()}; })
-						]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 10.0f, 0.0f, 0.0f})
-					[
-						SNew(SPjcTable).Table(Steps)
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 10.0f, 0.0f, 0.0f})
-					[
-						SNew(SHorizontalBox)
-						.Visibility_Lambda([this]() { return bFinished ? EVisibility::Hidden : EVisibility::Visible; })
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 8.0f, 0.0f})
-						[
-							PjcWidgets::MakeCardTitle(TEXT("Reading"))
-						]
-						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-						[
-							SNew(SPjcFitText)
-							.Text_Lambda([this]() { return CurrentText; })
-							.TrimStart(true)
-							.Font(PjcWidgets::GetFontMono(8))
-							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-						]
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SBox).HeightOverride(1.0f)
-					[
-						SNew(SImage).Image(White).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Line"))
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SBorder)
-					.BorderImage(White)
-					.BorderBackgroundColor(PjcWidgets::GetColor("ProjectCleaner.Color.Recess"))
-					.Padding(FMargin {16.0f, 10.0f})
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-						[
-							SNew(STextBlock)
-							.Text_Lambda([this]() {
-								const FString Scanned = PjcFormat::Plural(UPjcSubsystem::GetScanResult().Assets.Num(), TEXT("asset")) + TEXT(" scanned");
-								const FString Done = bScanned ? Scanned : FString {TEXT("Results of last scan are kept")};
-								return FText::FromString(bFinished ? Done : FString {TEXT("If you cancel, results of last scan are kept")});
-							})
-							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-						]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {10.0f, 0.0f, 0.0f, 0.0f})
-						[
-							SNew(SBox).MinDesiredWidth(76.0f)
-							[
-								SNew(SButton)
-#if ENGINE_MAJOR_VERSION < 5
-								.ButtonStyle(&PjcShim::GetButtonStyle427(false))
-								.ForegroundColor(FSlateColor::UseForeground())
-#endif
-								.HAlign(HAlign_Center)
-								.ContentPadding(FMargin {12.0f, 2.0f})
-								.IsEnabled_Lambda([this]() { return bFinished || !Progress.bCancelRequested; })
-								.OnClicked_Lambda([this]() {
-									if (bFinished) {
-										Close();
-									}
-									else {
-										Progress.bCancelRequested = true;
-									}
-									return FReply::Handled();
-								})
-								[
-									SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(bFinished ? TEXT("Close") : TEXT("Cancel")); })
-								]
-							]
-						]
-					]
-				]
+				SNew(STextBlock).Text_Lambda([this]() { return FText::FromString(GetStatus()); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Font(PjcWidgets::GetFontMono(9)).Text_Lambda([this]() {
+					const double Seconds = (bFinished ? EndTime : FPlatformTime::Seconds()) - StartTime;
+					const FString Percent = FString::Printf(TEXT("%d %%"), FMath::FloorToInt(GetPercent() * 100.0f));
+					return FText::FromString(bScanned ? FString::Printf(TEXT("%.1f s"), Seconds) : Percent);
+				})
 			]
 		]
-	];
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 6.0f, 0.0f, 0.0f})
+		[
+			SNew(SBox).HeightOverride(4.0f)
+			[
+				SNew(SProgressBar)
+				.Style(&FPjcStyles::Get().GetWidgetStyle<FProgressBarStyle>("ProjectCleaner.ProgressFlat"))
+				.BorderPadding(FVector2D {0.0f, 0.0f})
+				.FillColorAndOpacity_Lambda([this, Accent, Ok]() { return FSlateColor {bScanned ? Ok : Accent}; })
+				.Percent_Lambda([this]() { return TOptional<float> {GetPercent()}; })
+			]
+		];
+	const TSharedRef<SWidget> Reading = SNew(SPjcFitText)
+		.Text_Lambda([this]() { return CurrentText; })
+		.TrimStart(true)
+		.Font(PjcWidgets::GetFontMono(8))
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground());
 	// clang-format on
+
+	FPjcWindowView View;
+	View.Title = TEXT("Scan");
+	View.Icon = TEXT("Scan");
+	View.Heading = TEXT("Scanning the project");
+	View.Width = PjcScanWindowWidth;
+	View.Parts.Add({Line});
+	View.Parts.Add({SNew(SPjcTable).Table(Steps), true});
+	View.Parts.Add({Reading});
+	View.FooterText = TEXT("If you cancel, the last results stay");
+	FPjcWindowButton& Cancel = View.Buttons.AddDefaulted_GetRef();
+	Cancel.Label = TEXT("Cancel");
+	Cancel.IsEnabled = [this]() {
+		return !bFinished && !Progress.bCancelRequested;
+	};
+	Cancel.OnClick = [this]() {
+		Progress.bCancelRequested = true;
+	};
+	ChildSlot[SNew(SPjcWindow).View(View)];
 
 	Progress.OnStep = [this](const EPjcScanStep Step, const FString& Current) {
 		StepIndex = static_cast<int32>(Step);
@@ -241,61 +157,32 @@ void SPjcScanWindow::Construct(const FArguments& InArgs) {
 	StartTime = FPlatformTime::Seconds();
 }
 
-TSharedRef<SWidget> SPjcScanWindow::MakeStats(const bool bDone) {
-	const auto Stat = [](const TAttribute<FString>& Value, const TCHAR* Label, const TCHAR* ToolTip) {
-		PjcWidgets::FStat Out;
-		Out.Value = Value;
-		Out.Label = Label;
-		Out.ToolTip = ToolTip;
-		return Out;
-	};
-	const auto Time = TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]() {
-		const double Now = bFinished ? EndTime : FPlatformTime::Seconds();
-		return FString::Printf(TEXT("%.1f s"), Now - StartTime);
-	}));
-	if (bDone) {
-		const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
-		int32 NumReview = 0;
-		for (const auto& Pair : Result.Status) {
-			NumReview += Pair.Value == EPjcAssetStatus::Review ? 1 : 0;
-		}
-		const TArray<PjcWidgets::FStat> Done {
-		  Stat(PjcFormat::Count(Result.Assets.Num()), TEXT("Assets"), TEXT("Number of scanned assets")),
-		  Stat(Time, TEXT("Time"), TEXT("Scan duration")),
-		  Stat(PjcFormat::Count(Result.Unused.Num()), TEXT("Unused"), TEXT("No used asset references them")),
-		  Stat(PjcFormat::Count(NumReview), TEXT("To review"), TEXT("Possibly used. Listed in Issues")),
-		};
-		return PjcWidgets::MakeStats(Done, 1.25f);
-	}
+FString SPjcScanWindow::GetStatus() const {
+	if (!bFinished) return PjcScanWindowSteps[FMath::Clamp(StepIndex, 0, PjcScanWindowNumSteps - 1)].Name;
+	if (!bScanned) return IsCanceled() ? TEXT("Scan canceled") : TEXT("Scan failed");
 
-	const auto Percent = TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]() {
-		return FString::Printf(TEXT("%d %%"), FMath::FloorToInt(GetPercent() * 100.0f));
-	}));
-	const auto Step = TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]() {
-		return FString::Printf(TEXT("%d of %d"), FMath::Min(StepIndex + 1, PjcScanWindowNumSteps), PjcScanWindowNumSteps);
-	}));
-	const auto Assets = TAttribute<FString>::Create(TAttribute<FString>::FGetter::CreateLambda([this]() {
-		return Progress.NumAssets >= 0 ? PjcFormat::Count(Progress.NumAssets) : FString {TEXT("\u2013")};
-	}));
-	const TArray<PjcWidgets::FStat> Running {
-	  Stat(Percent, TEXT("Progress"), TEXT("Scan progress")),
-	  Stat(Time, TEXT("Time"), TEXT("Elapsed time")),
-	  Stat(Step, TEXT("Step"), TEXT("Current step")),
-	  Stat(Assets, TEXT("Assets"), TEXT("Number of assets to scan")),
-	};
-	return PjcWidgets::MakeStats(Running, 1.25f);
+	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
+	int32 NumReview = 0;
+	for (const auto& Pair : Result.Status) {
+		NumReview += Pair.Value == EPjcAssetStatus::Review ? 1 : 0;
+	}
+	return FString::Printf(
+		TEXT("Scan finished \u00B7 %s unused \u00B7 %s to review"), *PjcFormat::Count(Result.Unused.Num()), *PjcFormat::Count(NumReview)
+	);
 }
 
-bool SPjcScanWindow::Run(const bool bStayOpen, bool* OutCanceled) {
+bool SPjcScanWindow::Run(bool* OutCanceled) {
 	// the content first: the window opens with its size, centered
 	const TSharedRef<SPjcScanWindow> Content = SNew(SPjcScanWindow);
 	// clang-format off
 	const TSharedRef<SWindow> ScanWindow = SNew(SWindow)
 		.Title(FText::FromString(TEXT("Scan")))
-		.ClientSize(PjcWidgets::GetContentSize(Content))
+		.ClientSize(FVector2D {PjcScanWindowWidth, static_cast<float>(PjcWidgets::GetContentSize(Content).Y)})
+		.MinWidth(420.0f)
+		.MinHeight(300.0f)
 		.SupportsMaximize(false)
 		.SupportsMinimize(false)
-		.SizingRule(ESizingRule::FixedSize);
+		.SizingRule(ESizingRule::UserSized);
 	// clang-format on
 	Content->Window = ScanWindow;
 	ScanWindow->SetContent(Content);
@@ -321,13 +208,10 @@ bool SPjcScanWindow::Run(const bool bStayOpen, bool* OutCanceled) {
 	FSlateApplication::Get().AddModalWindow(ScanWindow, FSlateApplication::Get().GetActiveTopLevelWindow(), true);
 	ScanWindow->ShowWindow();
 	Content->StartScan();
-	// closes by itself when the scan ends: every step ticked for a moment, then the window closes and
-	// a notification says how it went. Only a scan that failed stays open, when asked, for the user to read
+	// closes by itself when the scan ends, with every step ticked for a moment
 	const bool bCanceled = !Content->bScanned && Content->IsCanceled();
-	if (Content->bScanned || bCanceled || !bStayOpen) {
-		FPlatformProcess::Sleep(Content->bScanned ? 0.35f : 0.0f);
-		Content->Close();
-	}
+	FPlatformProcess::Sleep(Content->bScanned ? 0.35f : 0.0f);
+	Content->Close();
 	if (OutCanceled) *OutCanceled = bCanceled;
 	return Content->bScanned;
 }
@@ -344,7 +228,6 @@ void SPjcScanWindow::StartScan() {
 	bFinished = true;
 	EndTime = FPlatformTime::Seconds();
 	CurrentText.Reset();
-	if (bScanned) StatsBox->SetContent(MakeStats(true));
 	PumpUi();
 }
 

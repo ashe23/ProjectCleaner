@@ -3,7 +3,7 @@
 #include "Slate/PjcActions.h"
 #include "Slate/SPjcDeleteDialog.h"
 #include "Slate/SPjcDialog.h"
-#include "Slate/SPjcWindow.h"
+#include "Slate/PjcProblems.h"
 #include "Slate/SPjcScanBar.h"
 #include "PjcFormat.h"
 #include "PjcScanDraft.h"
@@ -30,6 +30,13 @@ namespace PjcActions
 			return Dirty.Num();
 		}
 
+		TArray<FAssetData> GetScannedAssets(const TArray<FName>& Packages) {
+			const TSet<FName> Wanted {Packages};
+			return UPjcSubsystem::GetScanResult().Assets.FilterByPredicate([&Wanted](const FAssetData& Asset) {
+				return Wanted.Contains(Asset.PackageName);
+			});
+		}
+
 		// after a save: scans again and leaves out the packages the save made used
 		void ScanAndLeaveOutUsed(TArray<FName>& Packages) {
 			TSet<FName> UsedBefore;
@@ -44,14 +51,7 @@ namespace PjcActions
 			for (const FName Package : UsedNow) {
 				UE_LOG(LogProjectCleaner, Warning, TEXT("Kept, became used when saved: %s"), *Package.ToString());
 			}
-			const bool bOne = UsedNow.Num() == 1;
-			const FString Text = FString::Printf(
-				TEXT("%s %s kept: %s used when you saved"),
-				*PjcFormat::Count(UsedNow.Num()),
-				bOne ? TEXT("asset") : TEXT("assets"),
-				bOne ? TEXT("it became") : TEXT("they became")
-			);
-			ShowWarning(Text);
+			PjcProblems::Show(PjcProblems::MakeUsedNow(GetScannedAssets(UsedNow)));
 		}
 	}	// namespace
 
@@ -78,12 +78,18 @@ namespace PjcActions
 		FSlateNotificationManager::Get().AddNotification(Info);
 	}
 
-	bool ResultsAreCurrent() {
+	bool ResultsAreCurrent(TArray<FName>* Packages) {
 		if (!SPjcScanBar::NeedsRescan()) return true;
+		if (!PjcProblems::Show(PjcProblems::MakeOutdated())) return false;
 
-		const TCHAR* Outdated = TEXT("Scan results are outdated. Scan again, then delete");
-		UPjcSubsystem::ShowNotification(Outdated, SNotificationItem::CS_Fail, 5.0f);
-		return false;
+		if (FPjcScanDraft::IsChanged()) FPjcScanDraft::Get().ApplyToSettings();
+		if (Packages) {
+			ScanAndLeaveOutUsed(*Packages);
+		}
+		else {
+			SPjcScanBar::ScanProject();
+		}
+		return !SPjcScanBar::NeedsRescan();
 	}
 
 	bool SaveForDelete(bool* OutSaved) {
@@ -93,10 +99,8 @@ namespace PjcActions
 			return true;
 		}
 
-		if (!UPjcSubsystem::SaveUnsavedAssets()) {
-			const TCHAR* Unsaved = TEXT("Save all assets before you delete. Nothing was deleted.");
-			UPjcSubsystem::ShowNotificationWithOutputLog(Unsaved, SNotificationItem::CS_Fail, 5.0f);
-			return false;
+		while (!UPjcSubsystem::SaveUnsavedAssets()) {
+			if (!PjcProblems::Show(PjcProblems::MakeUnsaved(true))) return false;
 		}
 		UPjcSubsystem::ReadSavedFiles();
 		if (OutSaved) *OutSaved = true;
@@ -104,12 +108,12 @@ namespace PjcActions
 	}
 
 	bool DeleteWithGroup(const TArray<FName>& InPackages) {
-		if (InPackages.Num() == 0 || !ResultsAreCurrent()) return false;
+		TArray<FName> Packages = InPackages;
+		if (Packages.Num() == 0 || !ResultsAreCurrent(&Packages)) return false;
 
 		bool bSaved = false;
 		if (!SaveForDelete(&bSaved)) return false;
 
-		TArray<FName> Packages = InPackages;
 		if (bSaved) ScanAndLeaveOutUsed(Packages);
 		// the scan after the save can be canceled
 		if (Packages.Num() == 0 || !ResultsAreCurrent()) return false;
@@ -120,21 +124,7 @@ namespace PjcActions
 		TArray<FName> Holders;
 		FPjcUnusedTree::GetUsedHolders(Result, Packages, Holders);
 		if (Holders.Num() > 0) {
-			FPjcWindowView View;
-			View.Title = TEXT("Assets");
-			View.Icon = TEXT("Lock");
-			View.Color = TEXT("Yellow");
-			View.Heading = TEXT("Cannot delete: still used");
-			View.Text = TEXT("Remove the references in these assets first.");
-			TArray<FAssetData> HolderAssets;
-			for (const auto& Asset : Result.Assets) {
-				if (Holders.Contains(Asset.PackageName)) HolderAssets.Add(Asset);
-			}
-			View.Parts.Add({SNew(SPjcAssetList).Assets(HolderAssets), true});
-			View.FooterText = TEXT("Nothing was deleted");
-			FPjcWindowButton& CloseButton = View.Buttons.AddDefaulted_GetRef();
-			CloseButton.Label = TEXT("Close");
-			SPjcWindow::Show(View);
+			PjcProblems::Show(PjcProblems::MakeStillUsed(GetScannedAssets(Holders)));
 			return false;
 		}
 
@@ -161,27 +151,26 @@ namespace PjcActions
 		ToAssets(Packages, Selected);
 		ToAssets(GroupPackages, With);
 
-		// what the last delete could not remove
-		TArray<FString> Held;
-		const TMap<FName, FPjcKept>& Kept = UPjcSubsystem::GetLastCleanupKept();
-		for (const auto& Asset : Selected) {
-			if (const FPjcKept* Why = Kept.Find(Asset.PackageName)) {
-				Held.Add(Why->GetText());
-			}
-		}
-		for (const auto& Asset : With) {
-			if (const FPjcKept* Why = Kept.Find(Asset.PackageName)) {
-				Held.Add(Why->GetText());
-			}
-		}
-
-		if (!SPjcDeleteDialog::Confirm(Selected, With, Held)) return false;
+		if (!SPjcDeleteDialog::Confirm(Selected, With, UPjcSubsystem::GetLastCleanupKept())) return false;
 
 		TArray<FAssetData> All = Selected;
 		All.Append(With);
-		UPjcSubsystem::DeleteAssets(All, true, true);
+		const bool bDeleted = UPjcSubsystem::DeleteAssets(All, true, false);
+		const TArray<FAssetData> Left = All.FilterByPredicate([](const FAssetData& Asset) {
+			return FPackageName::DoesPackageExist(Asset.PackageName.ToString());
+		});
+		const TMap<FName, FPjcKept> KeptNow = UPjcSubsystem::GetLastCleanupKept();
 		SPjcScanBar::ScanProject();
-		return true;
+		if (Left.Num() == 0) {
+			const FString Message = TEXT("Deleted ") + PjcFormat::Plural(All.Num(), TEXT("asset"));
+			UPjcSubsystem::ShowNotification(Message, SNotificationItem::CS_Success, 3.0f);
+		}
+		else {
+			// it can end before the first asset: an asset editor did not close, or its asset was saved
+			const bool bStarted = bDeleted || Left.Num() < All.Num() || KeptNow.Num() > 0;
+			PjcProblems::Show(bStarted ? PjcProblems::MakeAssetsKept(All.Num() - Left.Num(), Left, KeptNow) : PjcProblems::MakeNotStarted());
+		}
+		return Left.Num() < All.Num();
 	}
 
 	void MarkUnused(const TArray<FName>& Packages) {
@@ -266,12 +255,12 @@ namespace PjcActions
 	}
 
 	int32 ForceDelete(const TArray<FName>& InPackages, const bool bAsk, const bool bScan, int32* OutInMemory) {
-		if (InPackages.Num() == 0 || !ResultsAreCurrent()) return 0;
+		TArray<FName> Packages = InPackages;
+		if (Packages.Num() == 0 || !ResultsAreCurrent(&Packages)) return 0;
 
 		bool bSaved = false;
 		if (!SaveForDelete(&bSaved)) return 0;
 
-		TArray<FName> Packages = InPackages;
 		if (bSaved) ScanAndLeaveOutUsed(Packages);
 		if (!ResultsAreCurrent()) return 0;
 
@@ -286,21 +275,13 @@ namespace PjcActions
 		if (Packages.Num() == 0) return 0;
 
 		if (bAsk) {
-			TArray<FPjcDialogPart> Parts;
-			FPjcDialogPart& Warning = Parts.AddDefaulted_GetRef();
-			Warning.Note = GetForceDeleteWarning();
-			Warning.NoteColor = TEXT("ProjectCleaner.Color.Yellow");
-			FPjcDialogPart& What = Parts.AddDefaulted_GetRef();
-			What.Heading = TEXT("Failed to delete, held by");
-			const TMap<FName, FPjcKept>& Kept = UPjcSubsystem::GetLastCleanupKept();
-			TArray<FString> HeldBy;
+			TArray<FAssetData> Assets;
 			for (const FName Package : Packages) {
-				HeldBy.Add(Kept.FindRef(Package).GetText());
+				TArray<FAssetData> InPackage;
+				UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPackageName(Package, InPackage, true);
+				if (InPackage.Num() > 0) Assets.Add(InPackage[0]);
 			}
-			What.Table = FPjcTable::MakePackages(Packages, {}, HeldBy);
-			Parts.Add(SPjcDialog::MakeVersionControlNote());
-			const FString Title = FString::Printf(TEXT("Force delete %s"), *PjcFormat::Count(Packages.Num()));
-			if (!SPjcDialog::Show(Title, Parts, TEXT("Force delete"), TEXT("ProjectCleaner.Color.UnusedFill"), 760.0f)) return 0;
+			if (!SPjcDeleteDialog::ConfirmForce(Assets, UPjcSubsystem::GetLastCleanupKept())) return 0;
 		}
 
 		const int32 NumGone = UPjcSubsystem::ForceDeleteAssets(Packages);

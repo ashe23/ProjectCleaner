@@ -9,7 +9,7 @@ bool FPjcKept::IsVersionControl() const {
 }
 
 bool FPjcKept::CanForceDelete() const {
-	return !IsVersionControl() && Cause != EPjcKeptCause::NotTried;
+	return !IsVersionControl() && Cause != EPjcKeptCause::NotTried && Cause != EPjcKeptCause::FileInUse;
 }
 
 FString FPjcKept::GetText() const {
@@ -40,19 +40,21 @@ FString FPjcKept::GetLogText() const {
 		case EPjcKeptCause::InMemory :		return TEXT("in memory by ") + Holder;
 		case EPjcKeptCause::LoadFailed :	return TEXT("loading failed");
 		case EPjcKeptCause::NotTried :		return TEXT("not tried");
+		case EPjcKeptCause::FileInUse :		return TEXT("in use by another program");
 		default :							return TEXT("reason unknown");
 	}
 }
 
 FString FPjcKept::GetToDo() const {
 	switch (Cause) {
-		case EPjcKeptCause::CheckedOut :	return TEXT("Wait for the check-in, then clean again");
-		case EPjcKeptCause::NotLatest :		return TEXT("Sync to latest revision, then clean again");
+		case EPjcKeptCause::CheckedOut :	return TEXT("Wait for the check-in, then try again");
+		case EPjcKeptCause::NotLatest :		return TEXT("Sync to latest revision, then try again");
 		case EPjcKeptCause::Blocked :		return TEXT("Check its state in version control");
 		case EPjcKeptCause::UsedByBlocked : return TEXT("Deleted together with ") + FPackageName::GetShortName(Holder);
 		case EPjcKeptCause::Referenced :	return TEXT("Inspect what references it, or use Force delete");
 		case EPjcKeptCause::InMemory :		return TEXT("Restart the editor, or use Force delete");
 		case EPjcKeptCause::NotTried :		return TEXT("Clean again");
+		case EPjcKeptCause::FileInUse :		return TEXT("Close the program that uses it");
 		default :							return TEXT("See Output Log, or use Force delete");
 	}
 }

@@ -18,6 +18,8 @@ enum class EPjcKeptCause : uint8
 	// an object of the editor holds it
 	InMemory,
 	LoadFailed,
+	// a file or a folder: another program holds it
+	FileInUse,
 	// the delete ended before it
 	NotTried,
 	Unknown,

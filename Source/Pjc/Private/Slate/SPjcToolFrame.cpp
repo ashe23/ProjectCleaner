@@ -311,7 +311,7 @@ TSharedRef<SWidget> SPjcToolFrame::MakeContent(const TSharedRef<SWidget>& Conten
 					if (FPjcScanDraft::IsChanged()) {
 						FPjcScanDraft::Get().ApplyToSettings();
 					}
-					SPjcScanBar::ScanProject(true);
+					SPjcScanBar::ScanProject();
 					return FReply::Handled();
 				})
 				[

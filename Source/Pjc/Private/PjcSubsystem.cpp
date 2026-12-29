@@ -3337,7 +3337,7 @@ bool UPjcSubsystem::DeleteAssets(
 	return !bErrors && NumNotLoaded == 0;
 }
 
-int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FString>* OutKept) {
+int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FPjcKept>* OutKept) {
 	// revision control records the delete: tracked files are marked for delete, added or checked out ones reverted first
 	TArray<FString> ToDisk;
 	TArray<FString> ToMarkForDelete;
@@ -3377,10 +3377,16 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FSt
 				ToMarkForDelete.Add(*File);
 			}
 			else {
-				const TCHAR* Why = State->IsCheckedOutOther() ? TEXT("checked out by someone else")
-					: !State->IsCurrent()					  ? TEXT("not at the latest revision")
-															  : TEXT("blocked by version control");
-				UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), **File, Why);
+				FPjcKept Why;
+				Why.Cause = EPjcKeptCause::Blocked;
+				if (State->IsCheckedOutOther(&Why.Holder)) {
+					Why.Cause = EPjcKeptCause::CheckedOut;
+				}
+				else {
+					Why.Holder.Reset();
+					if (!State->IsCurrent()) Why.Cause = EPjcKeptCause::NotLatest;
+				}
+				UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), **File, *Why.GetLogText());
 				if (OutKept) OutKept->Add(*File, Why);
 			}
 		}
@@ -3410,8 +3416,9 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FSt
 				ToDisk.Add(ToMarkForDelete[Index]);
 			}
 			else {
-				const TCHAR* Why = TEXT("blocked by version control");
-				UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), *ToMarkForDelete[Index], Why);
+				FPjcKept Why;
+				Why.Cause = EPjcKeptCause::Blocked;
+				UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), *ToMarkForDelete[Index], *Why.GetLogText());
 				if (OutKept) OutKept->Add(ToMarkForDelete[Index], Why);
 			}
 		}
@@ -3542,7 +3549,7 @@ bool UPjcSubsystem::DeleteFilesExternal(const bool bShowSlowTask, const bool bSh
 
 	// files revision control keeps count as done: nothing failed, they wait for the checkout or the latest
 	SlowTask.EnterProgressFrame(static_cast<float>(NumFilesTotal));
-	TMap<FString, FString> Kept;
+	TMap<FString, FPjcKept> Kept;
 	NumFilesDeleted = DeleteFiles(FilesExternalFiltered, &Kept);
 	bErrors = NumFilesDeleted + Kept.Num() < NumFilesTotal;
 
@@ -3593,7 +3600,7 @@ bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bS
 
 	// files revision control keeps count as done: nothing failed, they wait for the checkout or the latest
 	SlowTask.EnterProgressFrame(static_cast<float>(NumFilesTotal));
-	TMap<FString, FString> Kept;
+	TMap<FString, FPjcKept> Kept;
 	NumFilesDeleted = DeleteFiles(FilesCorrupted, &Kept);
 	bErrors = NumFilesDeleted + Kept.Num() < NumFilesTotal;
 

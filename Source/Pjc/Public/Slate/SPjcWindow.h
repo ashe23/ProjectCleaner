@@ -65,6 +65,9 @@ struct FPjcWindowView
 
 	// what the window opens with, the height comes from its content
 	float Width = 560.0f;
+
+	// Left of the buttons: whether version control can restore what the action deletes or changes
+	void SetRestoreFooter();
 };
 
 /**
@@ -101,14 +104,13 @@ class SPjcWindow final : public SCompoundWidget
 	TSharedRef<SWidget> MakeButton(const FPjcWindowButton& Button, const int32 Index);
 	void Close(const int32 Index);
 
-	TWeakPtr<SWindow> Window;
 	float Width = 0.0f;
 	int32 Clicked = INDEX_NONE;
 };
 
 /**
- * Assets of a window with their previews: name, folder (or why it is listed), type and size. Shows up to 5 rows at first,
- * more when the window is larger. Previews are the ones saved in the files, no asset is loaded for them.
+ * Assets of a window with their previews: name, folder (or why it is listed), type and size. The largest are first, a long
+ * list has a search box. More rows show when the window is larger. Previews are the ones saved in the files, no asset is loaded for them.
  */
 class SPjcAssetList final : public SCompoundWidget
 {
@@ -123,10 +125,14 @@ class SPjcAssetList final : public SCompoundWidget
 	};
 	using FItemPtr = TSharedPtr<FItem>;
 
-	SLATE_BEGIN_ARGS(SPjcAssetList) {}
+	SLATE_BEGIN_ARGS(SPjcAssetList) : _NumVisible(5), _CanOpen(false) {}
 	SLATE_ARGUMENT(TArray<FAssetData>, Assets)
 	// one for each asset, or empty
 	SLATE_ARGUMENT(TArray<FString>, Why)
+	// rows the window opens with
+	SLATE_ARGUMENT(int32, NumVisible)
+	// a button that opens the asset, in the place of the size
+	SLATE_ARGUMENT(bool, CanOpen)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -136,6 +142,13 @@ class SPjcAssetList final : public SCompoundWidget
 
 	TSharedRef<ITableRow> MakeRow(FItemPtr Item, const TSharedRef<STableViewBase>& Owner);
 
+	TSharedRef<SWidget> MakeOpenButton(const FItemPtr& Item);
+	void OnSearchChanged(const FText& Text);
+
 	TArray<FItemPtr> Items;
+	// the ones the search finds
+	TArray<FItemPtr> Shown;
+	TSharedPtr<SListView<FItemPtr>> List;
 	TSharedPtr<FAssetThumbnailPool> Pool;
+	bool bCanOpen = false;
 };

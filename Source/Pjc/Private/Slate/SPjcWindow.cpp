@@ -9,10 +9,14 @@
 #include "PjcSubsystem.h"
 // Engine Headers
 #include "AssetThumbnail.h"
+#include "Editor.h"
+#include "Subsystems/AssetEditorSubsystem.h"
+#include "TimerManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
@@ -26,9 +30,10 @@ namespace
 	constexpr float PjcWindowPadding = 16.0f;
 	constexpr float PjcWindowMaxHeight = 680.0f;
 	constexpr float PjcWindowMinWidth = 380.0f;
-	constexpr float PjcWindowMinHeight = 150.0f;
+	constexpr float PjcWindowMinHeight = 110.0f;
 	constexpr float PjcAssetListRow = 48.0f;
-	constexpr int32 PjcAssetListRows = 5;
+	// longer lists have a search box
+	constexpr int32 PjcAssetListSearch = 10;
 	constexpr float PjcAssetListPreview = 40.0f;
 
 	FLinearColor PjcWindowColor(const FName Name) {
@@ -45,6 +50,15 @@ namespace
 		// clang-format on
 	}
 }	// namespace
+
+void FPjcWindowView::SetRestoreFooter() {
+	const bool bVersionControl = UPjcSubsystem::ProjectHasVersionControl();
+	FooterIcon = bVersionControl ? TEXT("Reset") : TEXT("Issues");
+	FooterColor = bVersionControl ? TEXT("Ok") : TEXT("Red");
+	FooterText = bVersionControl ? TEXT("Checked-in files can be restored") : TEXT("No version control: cannot be undone");
+	FooterToolTip = bVersionControl ? TEXT("From version control. Changes that are not checked in are lost")
+									: TEXT("Copy the project folder first if you are not sure");
+}
 
 void SPjcWindow::Construct(const FArguments& InArgs) {
 	const FPjcWindowView& View = InArgs._View;
@@ -77,7 +91,7 @@ void SPjcWindow::Construct(const FArguments& InArgs) {
 	Body->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {0.0f, 0.0f, 12.0f, 0.0f})
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(FMargin {0.0f, 0.0f, 12.0f, 0.0f})
 		[
 			PjcWindowIcon(View.Icon, View.Color, 20.0f)
 		]
@@ -222,7 +236,7 @@ TSharedRef<SWidget> SPjcWindow::MakeButton(const FPjcWindowButton& Button, const
 
 void SPjcWindow::Close(const int32 Index) {
 	Clicked = Index;
-	if (const TSharedPtr<SWindow> Pinned = Window.Pin()) Pinned->RequestDestroyWindow();
+	if (const TSharedPtr<SWindow> Owner = FSlateApplication::Get().FindWidgetWindow(AsShared())) Owner->RequestDestroyWindow();
 }
 
 FReply SPjcWindow::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) {
@@ -249,7 +263,6 @@ int32 SPjcWindow::Show(const FPjcWindowView& View) {
 		.SupportsMinimize(false)
 		.SizingRule(ESizingRule::UserSized);
 	// clang-format on
-	Content->Window = Shown;
 	Shown->SetContent(Content);
 	Shown->SetWidgetToFocusOnActivate(Content);
 
@@ -259,6 +272,7 @@ int32 SPjcWindow::Show(const FPjcWindowView& View) {
 
 void SPjcAssetList::Construct(const FArguments& InArgs) {
 	Pool = PjcWidgets::MakeThumbnailPool();
+	bCanOpen = InArgs._CanOpen;
 	for (int32 Index = 0; Index < InArgs._Assets.Num(); ++Index) {
 		const FItemPtr Item = MakeShared<FItem>();
 		Item->Asset = InArgs._Assets[Index];
@@ -266,28 +280,82 @@ void SPjcAssetList::Construct(const FArguments& InArgs) {
 		if (InArgs._Why.IsValidIndex(Index)) Item->Why = InArgs._Why[Index];
 		Items.Add(Item);
 	}
-	const float Height = FMath::Clamp(Items.Num(), 1, PjcAssetListRows) * PjcAssetListRow + 2.0f;
+	Items.Sort([](const FItemPtr& A, const FItemPtr& B) {
+		return A->Size > B->Size;
+	});
+	Shown = Items;
+
+	const float Height = FMath::Clamp(Items.Num(), 1, InArgs._NumVisible) * PjcAssetListRow + 2.0f;
+	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
 	// clang-format off
-	ChildSlot
+	if (Items.Num() > PjcAssetListSearch) {
+		Rows->AddSlot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
+		[
+			SNew(SSearchBox)
+			.Style(&PjcShim::GetSearchBoxStyle())
+			.HintText(FText::FromString(FString::Printf(TEXT("Search %s assets"), *PjcFormat::Count(Items.Num()))))
+			.OnTextChanged(this, &SPjcAssetList::OnSearchChanged)
+		];
+	}
+	Rows->AddSlot().FillHeight(1.0f)
 	[
 		SNew(SBox).MinDesiredHeight(Height).MaxDesiredHeight(Height)
 		[
 			SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder"))).Padding(1.0f)
 			[
-				SNew(SListView<FItemPtr>)
-				.ListItemsSource(&Items)
+				SAssignNew(List, SListView<FItemPtr>)
+				.ListItemsSource(&Shown)
 				.SelectionMode(ESelectionMode::None)
 				.OnGenerateRow(this, &SPjcAssetList::MakeRow)
 			]
 		]
 	];
+	ChildSlot
+	[
+		Rows
+	];
 	// clang-format on
+}
+
+void SPjcAssetList::OnSearchChanged(const FText& Text) {
+	const FString Search = Text.ToString().TrimStartAndEnd();
+	Shown = Items.FilterByPredicate([&Search](const FItemPtr& Item) {
+		return Search.IsEmpty() || Item->Asset.PackageName.ToString().Contains(Search);
+	});
+	List->RequestListRefresh();
 }
 
 void SPjcAssetList::Tick(const FGeometry& Geometry, const double Now, const float DeltaTime) {
 	SCompoundWidget::Tick(Geometry, Now, DeltaTime);
 	// the engine loads previews in the tick of the editor, which stops while a modal window is open
 	Pool->Tick(DeltaTime);
+}
+
+TSharedRef<SWidget> SPjcAssetList::MakeOpenButton(const FItemPtr& Item) {
+	const FSoftObjectPath Path {PjcShim::GetObjectPathString(Item->Asset)};
+	// clang-format off
+	return SNew(SButton)
+#if ENGINE_MAJOR_VERSION < 5
+		.ButtonStyle(&PjcShim::GetButtonStyle427(false))
+		.ForegroundColor(FSlateColor::UseForeground())
+#endif
+		.ContentPadding(FMargin {10.0f, 2.0f})
+		.Cursor(EMouseCursor::Hand)
+		.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Closes this window and opens the asset"))))
+		.OnClicked_Lambda([this, Path]() {
+			if (const TSharedPtr<SWindow> Owner = FSlateApplication::Get().FindWidgetWindow(AsShared())) Owner->RequestDestroyWindow();
+			// an asset editor cannot open behind a modal window
+			if (GEditor) {
+				GEditor->GetTimerManager()->SetTimerForNextTick([Path]() {
+					if (UObject* Asset = Path.TryLoad()) GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Asset);
+				});
+			}
+			return FReply::Handled();
+		})
+		[
+			SNew(STextBlock).Text(FText::FromString(TEXT("Open")))
+		];
+	// clang-format on
 }
 
 TSharedRef<ITableRow> SPjcAssetList::MakeRow(FItemPtr Item, const TSharedRef<STableViewBase>& Owner) {
@@ -334,7 +402,7 @@ TSharedRef<ITableRow> SPjcAssetList::MakeRow(FItemPtr Item, const TSharedRef<STa
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 12.0f, 0.0f})
 				[
-					SNew(SBox).MinDesiredWidth(66.0f).HAlign(HAlign_Right)
+					bCanOpen ? MakeOpenButton(Item) : SNew(SBox).MinDesiredWidth(66.0f).HAlign(HAlign_Right)
 					[
 						SNew(STextBlock).Text(FText::FromString(PjcFormat::Size(Item->Size))).Font(PjcWidgets::GetFontMono(9))
 					]

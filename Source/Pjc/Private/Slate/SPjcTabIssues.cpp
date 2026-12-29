@@ -7,7 +7,8 @@
 #include "IContentBrowserSingleton.h"
 #include "Slate/PjcTabs.h"
 #include "Slate/PjcWidgets.h"
-#include "Slate/SPjcDialog.h"
+#include "Slate/SPjcDeleteDialog.h"
+#include "Slate/PjcProblems.h"
 #include "Slate/SPjcFilterPills.h"
 #include "Slate/SPjcFixWindow.h"
 #include "Slate/SPjcScanBar.h"
@@ -2194,49 +2195,38 @@ void SPjcTabIssues::BrowseRows(const TArray<FRowPtr>& InRows) {
 }
 
 void SPjcTabIssues::DeleteRows(const TArray<FRowPtr>& InRows) {
-	if (InRows.Num() == 0 || !PjcActions::ResultsAreCurrent()) return;
-
+	// a new scan rebuilds the rows
 	const bool bFolders = Category == EPjcIssueCategory::Empty;
 	TArray<FString> Paths;
-	int64 Size = 0;
-	FPjcDialogPart List;
 	for (const auto& Row : InRows) {
 		Paths.Add(Row->Id);
-		Size += FMath::Max<int64>(Row->Size, 0);
 	}
-	List.Table = bFolders ? FPjcTable::MakeFolders(Paths) : FPjcTable::MakeFiles(Paths);
-	const FString PathsText = PjcFormat::Count(Paths.Num());
-	const FString FilesText = FString::Printf(TEXT("Files \u00B7 %s \u00B7 %s"), *PathsText, *PjcFormat::Size(Size));
-	List.Heading = bFolders ? FString::Printf(TEXT("Folders \u00B7 %s"), *PathsText) : FilesText;
+	if (Paths.Num() == 0) return;
 
-	const TCHAR* Noun = bFolders ? TEXT("folder") : TEXT("file");
-	const FString What = FString::Printf(TEXT("%s %s%s"), *PjcFormat::Count(Paths.Num()), Noun, Paths.Num() == 1 ? TEXT("") : TEXT("s"));
-	const TArray<FPjcDialogPart> DeleteParts {List, SPjcDialog::MakeVersionControlNote()};
-	if (!SPjcDialog::Show(TEXT("Delete ") + What, DeleteParts, TEXT("Delete"), TEXT("ProjectCleaner.Color.UnusedFill"))) {
-		return;
+	const bool bOutdated = SPjcScanBar::NeedsRescan();
+	if (!PjcActions::ResultsAreCurrent()) return;
+
+	if (bOutdated) {
+		const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
+		Paths.RemoveAll([&Result](const FString& Path) {
+			return !Result.FilesExternal.Contains(Path) && !Result.FilesCorrupted.Contains(Path) && !Result.FoldersEmpty.Contains(Path);
+		});
 	}
+	if (Paths.Num() == 0 || !SPjcDeleteDialog::ConfirmFiles(Paths, bFolders)) return;
 
-	TMap<FString, FString> Kept;
+	TMap<FString, FPjcKept> Kept;
 	const int32 NumDeleted = bFolders ? UPjcSubsystem::DeleteFolders(Paths) : UPjcSubsystem::DeleteFiles(Paths, &Kept);
-	if (NumDeleted == Paths.Num()) {
-		UPjcSubsystem::ShowNotification(TEXT("Deleted ") + What, SNotificationItem::CS_Success, 4.0f);
-	}
-	else if (NumDeleted + Kept.Num() == Paths.Num()) {
-		// the rest wait for revision control: checked out by someone else or not at the latest revision
-		PjcActions::ShowWarning(
-			FString::Printf(
-				TEXT("Deleted %s of %s. %s kept by version control. Sync to latest or wait until they are checked in"),
-				*PjcFormat::Count(NumDeleted),
-				*What,
-				*PjcFormat::Count(Kept.Num())
-			)
-		);
-	}
-	else {
-		const FString Partly = FString::Printf(TEXT("Deleted %s of %s. See Output Log for the others"), *PjcFormat::Count(NumDeleted), *What);
-		UPjcSubsystem::ShowNotificationWithOutputLog(Partly, SNotificationItem::CS_Fail, 6.0f);
+	for (const auto& Path : Paths) {
+		const bool bExists = bFolders ? FPaths::DirectoryExists(Path) : FPaths::FileExists(Path);
+		if (bExists && !Kept.Contains(Path)) Kept.Add(Path).Cause = EPjcKeptCause::FileInUse;
 	}
 	SPjcScanBar::ScanProject();
+	if (Kept.Num() > 0) {
+		PjcProblems::Show(PjcProblems::MakeFilesKept(NumDeleted, Kept, bFolders));
+		return;
+	}
+	const FString What = PjcFormat::Plural(Paths.Num(), bFolders ? TEXT("folder") : TEXT("file"));
+	UPjcSubsystem::ShowNotification(TEXT("Deleted ") + What, SNotificationItem::CS_Success, 4.0f);
 }
 
 void SPjcTabIssues::KeepAssets(const TArray<FRowPtr>& InRows) {
