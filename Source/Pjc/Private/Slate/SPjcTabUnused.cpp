@@ -1,6 +1,7 @@
 // Copyright Ashot Barkhudaryan. All Rights Reserved.
 
 #include "Slate/SPjcTabUnused.h"
+#include "Slate/SPjcWindow.h"
 #include "Slate/PjcActions.h"
 #include "Slate/PjcTabs.h"
 #include "Slate/PjcWidgets.h"
@@ -2641,13 +2642,28 @@ void SPjcTabUnused::RemoveSelectedExclusions() {
 
 	// folder and class rules keep other assets too: they go only after a confirm
 	if (Folders.Num() + Classes.Num() > 0) {
-		TArray<FString> Rules = Folders;
-		for (const auto& Class : Classes) {
-			Rules.Add(FSoftObjectPath {Class}.GetAssetName());
-		}
-		const FString Message = TEXT("These rules keep other assets too:\n\n") + FString::Join(Rules, TEXT("\n")) + TEXT("\n\nRemove them?");
-		const FText Title = FText::FromString(TEXT("Remove exclusion"));
-		if (PjcShim::ShowDialog(Title, FText::FromString(Message), EAppMsgType::YesNo) != EAppReturnType::Yes) return;
+		TArray<FPjcWindowRow> Rows;
+		const auto Add = [&Rows](const FString& Name, const TCHAR* Kind) {
+			FPjcWindowRow& Row = Rows.AddDefaulted_GetRef();
+			Row.Name = Name;
+			Row.Side = Kind;
+		};
+		for (const auto& Folder : Folders) Add(Folder, TEXT("Folder"));
+		for (const auto& Class : Classes) Add(FSoftObjectPath {Class}.GetAssetName(), TEXT("Class"));
+		for (const auto& Asset : Assets) Add(FSoftObjectPath {Asset}.GetAssetName(), TEXT("Asset"));
+
+		FPjcWindowView View;
+		View.Title = TEXT("Scan settings");
+		View.Icon = TEXT("Issues");
+		View.Color = TEXT("Yellow");
+		View.Heading = TEXT("Remove ") + PjcFormat::Plural(Rows.Num(), TEXT("exclusion"));
+		View.Text = TEXT("Other assets lose this protection too, and can become unused.");
+		View.Parts.Add({SNew(SPjcRowList).Rows(Rows), true});
+		View.Buttons.SetNum(2);
+		View.Buttons[0].Label = TEXT("Cancel");
+		View.Buttons[1].Label = View.Heading;
+		View.Buttons[1].Look = EPjcWindowButton::Main;
+		if (SPjcWindow::Show(View) != 1) return;
 	}
 
 	const int32 NumRules = Folders.Num() + Classes.Num() + Assets.Num();

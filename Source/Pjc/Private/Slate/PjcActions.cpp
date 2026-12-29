@@ -2,7 +2,7 @@
 
 #include "Slate/PjcActions.h"
 #include "Slate/SPjcDeleteDialog.h"
-#include "Slate/SPjcDialog.h"
+#include "Slate/SPjcWindow.h"
 #include "Slate/PjcProblems.h"
 #include "Slate/SPjcScanBar.h"
 #include "PjcFormat.h"
@@ -197,25 +197,28 @@ namespace PjcActions
 			NumWith += Packages.Contains(Result.GetChainRoot(Pair.Key)) ? 1 : 0;
 		}
 
-		TArray<FPjcDialogPart> Parts;
-		FPjcDialogPart& What = Parts.AddDefaulted_GetRef();
-		What.Note
-			= TEXT("Moves the assets from Review to Unused. Nothing is deleted yet. ") TEXT("Delete them with Clean project or in the Assets tab.");
-		FPjcDialogPart& List = Parts.AddDefaulted_GetRef();
-		List.Heading = TEXT("Assets \u00B7 ") + PjcFormat::Size(Size);
-		List.Table = FPjcTable::MakeAssets(Assets, Sizes);
+		const bool bOne = Assets.Num() == 1;
+		FPjcWindowView View;
+		View.Title = TEXT("Issues");
+		View.Icon = TEXT("Tag");
+		View.Heading = FString::Printf(TEXT("Mark %s unused"), *PjcFormat::Plural(Assets.Num(), TEXT("asset")));
+		View.Text
+			= bOne ? TEXT("Nothing is deleted now. It moves to the list Unused.") : TEXT("Nothing is deleted now. They move to the list Unused.");
+		View.Parts.Add({SNew(SPjcAssetList).Assets(Assets), true});
 		if (NumWith > 0) {
-			FPjcDialogPart& With = Parts.AddDefaulted_GetRef();
-			With.Note
-				= FString::Printf(TEXT("%s more assets to review become unused. They are used only by these assets."), *PjcFormat::Count(NumWith));
-			With.NoteColor = TEXT("ProjectCleaner.Color.Yellow");
+			const FString More
+				= PjcFormat::Count(NumWith) + (NumWith == 1 ? TEXT(" more asset to review becomes") : TEXT(" more assets to review become"));
+			const FString With = More + (bOne ? TEXT(" unused: only this asset uses ") : TEXT(" unused: only these assets use "))
+				+ (NumWith == 1 ? TEXT("it.") : TEXT("them."));
+			View.Parts.Add({SPjcWindow::MakeNote(With, TEXT("ProjectCleaner.Color.Yellow"), View.Width)});
 		}
-		FPjcDialogPart& Saved = Parts.AddDefaulted_GetRef();
-		Saved.Note = TEXT("Saved to Config/DefaultEditor.ini, shared with the team. ")
-			TEXT("Listed in Issues \u203A Assets to review \u203A Marked unused. ") TEXT("Assets referenced by used assets stay used.");
-		const TCHAR* Plural = Paths.Num() == 1 ? TEXT("") : TEXT("s");
-		const FString Title = FString::Printf(TEXT("Mark %s asset%s unused"), *PjcFormat::Count(Paths.Num()), Plural);
-		if (!SPjcDialog::Show(Title, Parts, TEXT("Mark unused"))) return;
+		View.FooterText = TEXT("Your team shares these marks");
+		View.FooterToolTip = TEXT("Saved in Config/DefaultEditor.ini. To undo it: Issues \u203A Assets to review \u203A Marked unused");
+		View.Buttons.SetNum(2);
+		View.Buttons[0].Label = TEXT("Cancel");
+		View.Buttons[1].Label = TEXT("Mark unused");
+		View.Buttons[1].Look = EPjcWindowButton::Main;
+		if (SPjcWindow::Show(View) != 1) return;
 
 		UPjcAssetExcludeSettings* Settings = GetMutableDefault<UPjcAssetExcludeSettings>();
 		for (const auto& Path : Paths) {

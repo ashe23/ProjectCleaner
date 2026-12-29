@@ -91,17 +91,6 @@ namespace
 		// clang-format on
 	}
 
-	// assets of the last scan or, when they are not in it, of Asset Registry
-	TArray<FAssetData> PjcCleanAssets(const TArray<FName>& Packages) {
-		TArray<FAssetData> Assets;
-		for (const FName Package : Packages) {
-			TArray<FAssetData> InPackage;
-			UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPackageName(Package, InPackage, true);
-			if (InPackage.Num() > 0) Assets.Add(InPackage[0]);
-		}
-		return Assets;
-	}
-
 	// result of the last Clean project in this editor session
 	TOptional<FPjcCleanResult> PjcLastCleanResult;
 }	// namespace
@@ -315,7 +304,7 @@ TOptional<FPjcWindowView> SPjcCleanWindow::MakeFirst() {
 		FPjcWindowView View = PjcCleanView(TEXT("Save"), TEXT("Yellow"), TEXT("Save your work first"), Text, PjcCleanWidthSmall);
 		TArray<FName> Packages;
 		for (const UPackage* Package : Dirty) Packages.Add(Package->GetFName());
-		const TArray<FAssetData> Assets = PjcCleanAssets(Packages);
+		const TArray<FAssetData> Assets = SPjcAssetList::FindAssets(Packages);
 		if (Assets.Num() > 0) View.Parts.Add({SNew(SPjcAssetList).Assets(Assets), true});
 		PjcCleanButton(View, TEXT("Cancel"), EPjcWindowButton::Plain, OnClose);
 		PjcCleanButton(View, TEXT("Save and scan"), EPjcWindowButton::Main, OnScan);
@@ -659,19 +648,19 @@ FPjcWindowView SPjcCleanWindow::MakeDone() {
 		const FString Broken = PjcFormat::Plural(CleanResult.Broken.Num(), TEXT("asset"))
 			+ (CleanResult.Broken.Num() == 1 ? TEXT(" points") : TEXT(" point")) + TEXT(" to deleted assets. Fix this before you check in.");
 		View.Parts.Add({SPjcWindow::MakeNote(Broken, PjcCleanRed, View.Width)});
-		View.Parts.Add({SNew(SPjcAssetList).Assets(PjcCleanAssets(CleanResult.Broken)).NumVisible(3).CanOpen(true)});
+		View.Parts.Add({SNew(SPjcAssetList).Assets(SPjcAssetList::FindAssets(CleanResult.Broken)).NumVisible(3).CanOpen(true)});
 	}
 	if (CleanResult.Skipped.Num() > 0) {
 		const bool bOne = CleanResult.Skipped.Num() == 1;
 		const FString Stay = PjcFormat::Plural(CleanResult.Skipped.Num(), TEXT("asset"))
 			+ (bOne ? TEXT(" stays: it is used now") : TEXT(" stay: they are used now"));
 		View.Parts.Add({PjcWidgets::MakeCardTitle(Stay)});
-		View.Parts.Add({SNew(SPjcAssetList).Assets(PjcCleanAssets(CleanResult.Skipped)).NumVisible(2)});
+		View.Parts.Add({SNew(SPjcAssetList).Assets(SPjcAssetList::FindAssets(CleanResult.Skipped)).NumVisible(2)});
 	}
 	if (NumKept > 0) {
 		TArray<FName> Packages;
 		CleanResult.Kept.GetKeys(Packages);
-		const TArray<FAssetData> Assets = PjcCleanAssets(Packages);
+		const TArray<FAssetData> Assets = SPjcAssetList::FindAssets(Packages);
 		TArray<FString> Why;
 		for (const auto& Asset : Assets) {
 			Why.Add(CleanResult.Kept.FindRef(Asset.PackageName).GetText());

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "AssetRegistry/AssetData.h"
 #include "PjcKept.h"
+#include "PjcTypes.h"
 #include "Slate/SPjcWindow.h"
 
 // Windows for an action that did not work, or not fully: what happened, which assets, and what to do next
@@ -15,11 +16,19 @@ namespace PjcProblems
 	bool Show(const FPjcWindowView& View);
 
 	// The scan
-	FPjcWindowView MakeLoading();
+	FPjcWindowView MakeLoading(const TCHAR* Title = TEXT("Scan"));
 	FPjcWindowView MakeNoReferences();
 	FPjcWindowView MakeScanFailed();
 	// Unsaved assets stop a scan or a delete: the last button asks to save them again
 	FPjcWindowView MakeUnsaved(const bool bDelete);
+
+	// Redirectors: some stay after a fix, or a repair failed (Error is the reason)
+	FPjcWindowView MakeRedirectorsKept(const FPjcRedirectorFixResult& Result);
+	FPjcWindowView MakeNotRepaired(const FString& Name, const FString& Error);
+
+	// Inspector
+	FPjcWindowView MakeNotLoaded(const TArray<FName>& Packages);
+	FPjcWindowView MakeNoCollection();
 
 	// Clean project: asset editors that did not close
 	FPjcWindowView MakeEditorsOpen();

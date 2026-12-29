@@ -6,7 +6,8 @@
 #include "Slate/PjcWidgets.h"
 #include "Slate/SPjcClassBar.h"
 #include "Slate/SPjcFilterPills.h"
-#include "Slate/SPjcDialog.h"
+#include "Slate/PjcProblems.h"
+#include "Slate/SPjcWindow.h"
 #include "Slate/SPjcScanBar.h"
 #include "Slate/SPjcToolFrame.h"
 #include "PjcFormat.h"
@@ -3104,7 +3105,7 @@ TSharedPtr<SWidget> SPjcTabInspector::OnTreeContextMenu() {
 					UPjcSubsystem::ShowNotification(Text, SNotificationItem::CS_Success, 4.0f);
 				}
 				else {
-					UPjcSubsystem::ShowNotification(TEXT("The collection could not be made"), SNotificationItem::CS_Fail, 4.0f);
+					PjcProblems::Show(PjcProblems::MakeNoCollection());
 				}
 			}
 		);
@@ -3201,27 +3202,27 @@ void SPjcTabInspector::ReadHolders(const TArray<FName>& Holders, const bool bAsk
 
 	// a big load is asked about first: the editor stops while it loads. Each asset counts with what it loads that is not
 	// in memory yet
-	TArray<int64> Sizes;
 	int64 Size = 0;
 	for (const FName Holder : Holders) {
-		Sizes.Add(FPjcLocationReader::GetLoadSize(Holder));
-		Size += Sizes.Last();
+		Size += FPjcLocationReader::GetLoadSize(Holder);
 	}
 	if (bAsk && Size > PjcInspectorAskAbove) {
-		TArray<FPjcDialogPart> Parts;
-		FPjcDialogPart& What = Parts.AddDefaulted_GetRef();
-		What.Note = TEXT("To show where references are set, the editor loads these assets and all their dependencies. ")
-			TEXT("The editor may stop responding for a while.");
-		What.NoteColor = TEXT("ProjectCleaner.Color.Yellow");
-		FPjcDialogPart& List = Parts.AddDefaulted_GetRef();
-		List.Table = FPjcTable::MakePackages(Holders, Sizes, {}, false);
-		List.Table.bHeader = false;
-		List.Table.bTotalOnTop = true;
-		List.Table.TotalValue = PjcFormat::Size(Size) + TEXT(" on disk");
-		if (!SPjcDialog::Show(TEXT("Show where"), Parts, TEXT("Load"), TEXT("ProjectCleaner.Color.Accent"), 500.0f)) return;
+		const FString Them = Holders.Num() == 1 ? TEXT("it with everything it needs") : TEXT("them with everything they need");
+		FPjcWindowView View;
+		View.Title = TEXT("Inspector");
+		View.Icon = TEXT("Scan");
+		View.Heading = FString::Printf(TEXT("Load %s?"), *PjcFormat::Plural(Holders.Num(), TEXT("asset")));
+		View.Text
+			= FString::Printf(TEXT("The editor loads %s: %s on disk. You cannot use the editor during this time."), *Them, *PjcFormat::Size(Size));
+		View.Parts.Add({SNew(SPjcAssetList).Assets(SPjcAssetList::FindAssets(Holders)), true});
+		View.Buttons.SetNum(2);
+		View.Buttons[0].Label = TEXT("Cancel");
+		View.Buttons[1].Label = TEXT("Load");
+		View.Buttons[1].Look = EPjcWindowButton::Main;
+		if (SPjcWindow::Show(View) != 1) return;
 	}
 
-	int32 Failed = 0;
+	TArray<FName> Failed;
 	{
 		FScopedSlowTask Loading {static_cast<float>(Holders.Num()), FText::FromString(TEXT("Reading where references are set..."))};
 		Loading.MakeDialogDelayed(0.3f);
@@ -3229,7 +3230,7 @@ void SPjcTabInspector::ReadHolders(const TArray<FName>& Holders, const bool bAsk
 			Loading.EnterProgressFrame(1.0f, FText::FromString(PjcInspectorShortName(Holder)));
 			FPjcLocations Read;
 			if (!FPjcLocationReader::Read(Holder, Read)) {
-				++Failed;
+				Failed.Add(Holder);
 				continue;
 			}
 			if (Read.bLoadedHere) LoadedHere.AddUnique(Holder);
@@ -3237,12 +3238,8 @@ void SPjcTabInspector::ReadHolders(const TArray<FName>& Holders, const bool bAsk
 		}
 	}
 	ApplyFinderFilter();
-	if (Failed > 0) {
-		UPjcSubsystem::ShowNotification(
-			FString::Printf(TEXT("%s could not be loaded"), *PjcInspectorPlural(Failed, TEXT("asset"))), SNotificationItem::CS_Fail, 4.0f
-		);
-	}
 	RebuildTree();
+	if (Failed.Num() > 0) PjcProblems::Show(PjcProblems::MakeNotLoaded(Failed));
 }
 
 void SPjcTabInspector::UnloadRead() {

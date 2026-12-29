@@ -12,6 +12,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Misc/App.h"
+#include "Misc/PackageName.h"
 #include "Misc/Paths.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 
@@ -42,13 +43,9 @@ namespace PjcProblems
 			TArray<UPackage*> Dirty;
 			FEditorFileUtils::GetDirtyWorldPackages(Dirty);
 			FEditorFileUtils::GetDirtyContentPackages(Dirty);
-			TArray<FAssetData> Assets;
-			for (const UPackage* Package : Dirty) {
-				TArray<FAssetData> InPackage;
-				UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPackageName(Package->GetFName(), InPackage);
-				if (InPackage.Num() > 0) Assets.Add(InPackage[0]);
-			}
-			return Assets;
+			TArray<FName> Packages;
+			for (const UPackage* Package : Dirty) Packages.Add(Package->GetFName());
+			return SPjcAssetList::FindAssets(Packages);
 		}
 	}	// namespace
 
@@ -67,9 +64,8 @@ namespace PjcProblems
 		return Clicked == View.Buttons.Num() - 1;
 	}
 
-	FPjcWindowView MakeLoading() {
-		FPjcWindowView View
-			= MakeView(TEXT("Scan"), TEXT("Scan"), TEXT("Link"), TEXT("Assets are still loading"), TEXT("Scan again when they are loaded."));
+	FPjcWindowView MakeLoading(const TCHAR* Title) {
+		FPjcWindowView View = MakeView(Title, TEXT("Scan"), TEXT("Link"), TEXT("Assets are still loading"), TEXT("Try again when they are loaded."));
 		View.FooterText = TEXT("Nothing was changed");
 		AddButton(View, TEXT("Close"));
 		return View;
@@ -104,6 +100,75 @@ namespace PjcProblems
 		if (Assets.Num() > 0) View.Parts.Add({SNew(SPjcAssetList).Assets(Assets), true});
 		AddButton(View, TEXT("Cancel"));
 		AddButton(View, TEXT("Save and continue"), EPjcWindowButton::Main);
+		return View;
+	}
+
+	FPjcWindowView MakeRedirectorsKept(const FPjcRedirectorFixResult& Result) {
+		const int32 NumKept = Result.Kept.Num();
+		const int32 NumDeleted = Result.Deleted.Num();
+		const FString Total = PjcFormat::Plural(NumDeleted + NumKept, TEXT("redirector"));
+		const FString Heading = NumDeleted > 0 ? FString::Printf(TEXT("%s of %s fixed"), *PjcFormat::Count(NumDeleted), *Total)
+											   : FString {TEXT("No redirector was fixed")};
+		FString Text = NumKept == 1 ? TEXT("1 redirector still works. You can fix it later.")
+									: PjcFormat::Count(NumKept) + TEXT(" redirectors still work. You can fix them later.");
+		if (Result.NumResaved > 0) {
+			Text += TEXT(" ") + PjcFormat::Plural(Result.NumResaved, TEXT("asset")) + (Result.NumResaved == 1 ? TEXT(" is") : TEXT(" are"))
+				+ TEXT(" saved with the new path.");
+		}
+		FPjcWindowView View = MakeView(TEXT("Issues"), TEXT("Issues"), TEXT("Yellow"), Heading, Text);
+		FPjcTable Table;
+		Table.Columns.SetNum(3);
+		Table.Columns[0].Label = TEXT("Redirector");
+		Table.Columns[1].Label = TEXT("Reason");
+		Table.Columns[1].Fill = 1.2f;
+		Table.Columns[2].Label = TEXT("Next step");
+		Table.Columns[2].Fill = 1.4f;
+		for (const auto& Pair : Result.Kept) {
+			FPjcTableRow& Row = Table.Rows.AddDefaulted_GetRef();
+			const FString Name = FPackageName::GetShortName(Pair.Key);
+			const FString Next = Result.KeptHints.FindRef(Pair.Key);
+			Row.Cells = {Name, Pair.Value, Next};
+			Row.ToolTipTitle = Name;
+			Row.ToolTip = Pair.Value;
+			Row.ToolTipMore = Next;
+		}
+		View.Width = 760.0f;
+		View.Parts.Add({SNew(SPjcTable).Table(Table), true});
+		View.SetRestoreFooter();
+		AddButton(View, TEXT("Done"), EPjcWindowButton::Main);
+		return View;
+	}
+
+	FPjcWindowView MakeNotRepaired(const FString& Name, const FString& Error) {
+		FPjcWindowView View = MakeView(TEXT("Issues"), TEXT("Link"), TEXT("Red"), Name + TEXT(" was not repaired"), Error + TEXT("."));
+		const TCHAR* Next = TEXT("Next: see the Output Log, then repair again.");
+		if (Error.Contains(TEXT("read-only"))) Next = TEXT("Next: check the file out, then repair again.");
+		if (Error.Contains(TEXT("Saving"))) Next = TEXT("Next: close programs that use the file, then repair again.");
+		View.Parts.Add({SPjcWindow::MakeNote(Next, TEXT("ProjectCleaner.Color.Link"), View.Width)});
+		AddButton(View, LabelLog);
+		AddButton(View, TEXT("Close"));
+		return View;
+	}
+
+	FPjcWindowView MakeNotLoaded(const TArray<FName>& Packages) {
+		const bool bOne = Packages.Num() == 1;
+		const FString Heading = PjcFormat::Plural(Packages.Num(), TEXT("asset")) + TEXT(" could not be loaded");
+		const TCHAR* Text
+			= bOne ? TEXT("The list does not show where it sets its references.") : TEXT("The list does not show where they set their references.");
+		FPjcWindowView View = MakeView(TEXT("Inspector"), TEXT("Issues"), TEXT("Yellow"), Heading, Text);
+		const TArray<FAssetData> Assets = SPjcAssetList::FindAssets(Packages);
+		if (Assets.Num() > 0) View.Parts.Add({SNew(SPjcAssetList).Assets(Assets), true});
+		AddButton(View, LabelLog);
+		AddButton(View, TEXT("Close"));
+		return View;
+	}
+
+	FPjcWindowView MakeNoCollection() {
+		const TCHAR* Text = TEXT("Saving failed. The Output Log has the reason.");
+		FPjcWindowView View = MakeView(TEXT("Inspector"), TEXT("Issues"), TEXT("Yellow"), TEXT("The collection was not made"), Text);
+		View.FooterText = TEXT("Nothing was changed");
+		AddButton(View, LabelLog);
+		AddButton(View, TEXT("Close"));
 		return View;
 	}
 

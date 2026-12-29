@@ -3922,6 +3922,21 @@ UClass* UPjcSubsystem::GetRedirectorTargetClass(const FAssetData& Redirector) {
 	return nullptr;
 }
 
+namespace
+{
+	// Perforce gives "user @ stream" for each user, the stream is empty outside streams
+	FString PjcUserNames(const FString& Who) {
+		TArray<FString> Users;
+		Who.ParseIntoArray(Users, TEXT(","), true);
+		for (FString& User : Users) {
+			User.TrimStartAndEndInline();
+			User.RemoveFromEnd(TEXT("@"));
+			User.TrimEndInline();
+		}
+		return FString::Join(Users, TEXT(", "));
+	}
+}	// namespace
+
 void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap<FName, FPjcKept>& OutBlocked, const bool bForSave) {
 	OutBlocked.Reset();
 	if (Packages.Num() == 0 || !PjcRevisionControlReady()) return;
@@ -3956,16 +3971,7 @@ void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap
 
 		FString Who;
 		if (State->IsCheckedOutOther(&Who)) {
-			// Perforce gives "user @ stream" per user, the stream is empty outside streams
-			TArray<FString> Users;
-			Who.ParseIntoArray(Users, TEXT(","), true);
-			for (FString& User : Users) {
-				User.TrimStartAndEndInline();
-				User.RemoveFromEnd(TEXT("@"));
-				User.TrimEndInline();
-			}
-			Who = FString::Join(Users, TEXT(", "));
-			OutBlocked.Add(*Package, FPjcKept {EPjcKeptCause::CheckedOut, Who});
+			OutBlocked.Add(*Package, FPjcKept {EPjcKeptCause::CheckedOut, PjcUserNames(Who)});
 		}
 		else {
 			OutBlocked.Add(*Package, FPjcKept {State->IsCurrent() ? EPjcKeptCause::Blocked : EPjcKeptCause::NotLatest});
@@ -3982,15 +3988,19 @@ FString UPjcSubsystem::GetRedirectorDeleteBlock(const FName Package, FString& Ou
 	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
 	const FSourceControlStatePtr State = Provider.GetState(FPaths::ConvertRelativePathToFull(Filename), EStateCacheUsage::ForceUpdate);
 	if (!State.IsValid()) return FString {};
-	if (State->IsCheckedOutOther()) {
-		OutHint = TEXT("Fix again after it is checked in");
-		return TEXT("Checked out by someone else");
+	FString Who;
+	FPjcKept Kept;
+	if (State->IsCheckedOutOther(&Who)) {
+		Kept = FPjcKept {EPjcKeptCause::CheckedOut, PjcUserNames(Who)};
 	}
-	if (State->IsSourceControlled() && !State->IsCurrent()) {
-		OutHint = TEXT("Sync to latest revision, then fix again");
-		return TEXT("Not at the latest revision");
+	else if (State->IsSourceControlled() && !State->IsCurrent()) {
+		Kept = FPjcKept {EPjcKeptCause::NotLatest};
 	}
-	return FString {};
+	else {
+		return FString {};
+	}
+	OutHint = Kept.GetToDo();
+	return Kept.GetText();
 }
 
 FString UPjcSubsystem::GetCaseMismatch(const FName Package) {

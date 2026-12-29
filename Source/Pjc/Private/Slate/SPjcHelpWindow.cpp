@@ -74,15 +74,6 @@ namespace
 		return FCoreStyle::Get().GetBrush("WhiteBrush");
 	}
 
-	TSharedRef<SWidget> PjcHelpLine() {
-		// clang-format off
-		return SNew(SBox).HeightOverride(1.0f)
-			[
-				SNew(SImage).Image(PjcHelpWhite()).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Line"))
-			];
-		// clang-format on
-	}
-
 	// a link: a box in the grid, lighter while the mouse is over it
 	TSharedRef<SWidget> PjcHelpLinkRow(const FPjcHelpLink& Link) {
 		const FString Url = Link.Url;
@@ -107,6 +98,7 @@ namespace
 #endif
 		.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
 		.ContentPadding(FMargin {0.0f})
+		.Cursor(EMouseCursor::Hand)
 		.ToolTip(PjcWidgets::MakeToolTip(Link.Title, Link.Tip, Url))
 		.OnClicked_Lambda([Url]() {
 			FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
@@ -156,7 +148,10 @@ namespace
 }	// namespace
 
 void SPjcHelpWindow::Construct(const FArguments& InArgs) {
-	Window = InArgs._Window;
+	ChildSlot[SNew(SPjcWindow).View(MakeView())];
+}
+
+FPjcWindowView SPjcHelpWindow::MakeView() {
 	// clang-format off
 	const FPjcHelpLink Links[] = {
 		{TEXT("?"), TEXT("Documentation"), TEXT("Guides for every tab and setting"), PjcConstants::UrlDocs},
@@ -170,163 +165,64 @@ void SPjcHelpWindow::Construct(const FArguments& InArgs) {
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Links); ++Index) {
 		Grid->AddSlot(Index % 2, Index / 2)[PjcHelpLinkRow(Links[Index])];
 	}
-	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
 
 	// clang-format off
-	ChildSlot
-	[
-		SNew(SBorder).BorderImage(PjcHelpWhite()).BorderBackgroundColor(PjcWidgets::GetColor("ProjectCleaner.Color.Panel")).Padding(0.0f)
+	const TSharedRef<SWidget> System = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
 		[
-			SNew(SBox).WidthOverride(640.0f)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {16.0f, 14.0f, 16.0f, 12.0f})
-				[
-					SNew(SVerticalBox)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Project Cleaner"))).Font(FPjcStyles::GetFont("Bold", 12))
-						]
-						+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
-						[
-							SNew(SBorder)
-							.BorderImage(FPjcStyles::Get().GetBrush("ProjectCleaner.Pill"))
-							.BorderBackgroundColor(PjcWidgets::GetColor("ProjectCleaner.Color.Hover"))
-							.Padding(FMargin {7.0f, 0.0f})
-							[
-								SNew(STextBlock).Text(FText::FromString(GetPluginVersion())).Font(PjcWidgets::GetFontMono(8)).ColorAndOpacity(Muted)
-							]
-						]
-					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 4.0f, 0.0f, 0.0f})
-					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("Supports UE 4.27 and 5.0 to 5.9. Links open in the browser."))).ColorAndOpacity(Muted)
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					PjcHelpLine()
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {16.0f, 12.0f, 16.0f, 6.0f})
-				[
-					PjcWidgets::MakeCardTitle(TEXT("Links"))
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {13.0f, 0.0f})
-				[
-					Grid
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {16.0f, 12.0f, 16.0f, 6.0f})
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-					[
-						PjcWidgets::MakeCardTitle(TEXT("System info"))
-					]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-					[
-						SNew(SButton)
+				PjcWidgets::MakeCardTitle(TEXT("System info"))
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SButton)
 #if ENGINE_MAJOR_VERSION < 5
-						.ButtonStyle(&PjcShim::GetButtonStyle427(false))
-						.ForegroundColor(FSlateColor::UseForeground())
+				.ButtonStyle(&PjcShim::GetButtonStyle427(false))
+				.ForegroundColor(FSlateColor::UseForeground())
 #endif
-						.ContentPadding(FMargin {8.0f, 0.0f})
-						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Copies the lines below. Paste them into a bug report"))))
-						.OnClicked_Lambda([]() {
-							FPlatformApplicationMisc::ClipboardCopy(*GetSystemInfo());
-							UPjcSubsystem::ShowNotification(TEXT("Copied \u00B7 paste it into the bug report"), SNotificationItem::CS_Success, 3.0f);
-							return FReply::Handled();
-						})
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Copy"))).Font(FPjcStyles::GetFont("Regular", 8))
-						]
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {16.0f, 0.0f, 16.0f, 14.0f})
+				.ContentPadding(FMargin {8.0f, 0.0f})
+				.Cursor(EMouseCursor::Hand)
+				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Copies the lines below. Paste them into a bug report"))))
+				.OnClicked_Lambda([]() {
+					FPlatformApplicationMisc::ClipboardCopy(*GetSystemInfo());
+					UPjcSubsystem::ShowNotification(TEXT("Copied \u00B7 paste it into the bug report"), SNotificationItem::CS_Success, 3.0f);
+					return FReply::Handled();
+				})
 				[
-					SNew(SBorder).BorderImage(PjcHelpWhite()).BorderBackgroundColor(PjcWidgets::GetColor("ProjectCleaner.Color.Line")).Padding(1.0f)
-					[
-						SNew(SBorder).BorderImage(PjcHelpWhite()).BorderBackgroundColor(PjcWidgets::GetColor("ProjectCleaner.Color.Recess")).Padding(FMargin {10.0f, 8.0f})
-						[
-							SNew(STextBlock).Text_Lambda([]() { return FText::FromString(GetSystemInfo()); }).Font(PjcWidgets::GetFontMono(8)).AutoWrapText(true)
-						]
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					PjcHelpLine()
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {16.0f, 10.0f, 16.0f, 12.0f})
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth()
-					[
-						SNew(SButton)
-#if ENGINE_MAJOR_VERSION < 5
-						.ButtonStyle(&PjcShim::GetButtonStyle427(false))
-						.ForegroundColor(FSlateColor::UseForeground())
-#endif
-						.ContentPadding(FMargin {14.0f, 3.0f})
-						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Prepares a bug report. You choose what to include"))))
-						.OnClicked_Lambda([this]() {
-							Close(true);
-							return FReply::Handled();
-						})
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Report a bug\u2026")))
-						]
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.0f)
-					+ SHorizontalBox::Slot().AutoWidth()
-					[
-						SNew(SButton)
-#if ENGINE_MAJOR_VERSION < 5
-						.ForegroundColor(FSlateColor::UseForeground())
-#endif
-						.ButtonStyle(&PjcShim::GetPrimaryButtonStyle())
-						.ContentPadding(FMargin {14.0f, 3.0f})
-						.OnClicked_Lambda([this]() {
-							Close(false);
-							return FReply::Handled();
-						})
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Close"))).ColorAndOpacity(FLinearColor::White)
-						]
-					]
+					SNew(STextBlock).Text(FText::FromString(TEXT("Copy"))).Font(FPjcStyles::GetFont("Regular", 8))
 				]
 			]
 		]
-	];
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder"))).Padding(FMargin {10.0f, 8.0f})
+			[
+				SNew(STextBlock).Text(FText::FromString(GetSystemInfo())).Font(PjcWidgets::GetFontMono(8)).AutoWrapText(true)
+			]
+		];
 	// clang-format on
+	FPjcWindowView View;
+	View.Title = TEXT("Help");
+	View.Icon = TEXT("Help");
+	View.Heading = TEXT("Project Cleaner ") + GetPluginVersion();
+	View.Text = TEXT("Supports UE 4.27 and 5.0 to 5.9. Links open in the browser.");
+	View.Width = 640.0f;
+	View.Parts.Add({Grid});
+	View.Parts.Add({System});
+	View.Buttons.SetNum(2);
+	View.Buttons[0].Label = TEXT("Report a bug\u2026");
+	View.Buttons[0].ToolTip = TEXT("Prepares a bug report. You choose what to include");
+	View.Buttons[1].Label = TEXT("Close");
+	View.Buttons[1].Look = EPjcWindowButton::Main;
+	return View;
 }
 
 void SPjcHelpWindow::Show() {
-	const TSharedRef<SPjcHelpWindow> Content = SNew(SPjcHelpWindow);
-	// clang-format off
-	const TSharedRef<SWindow> HelpWindow = SNew(SWindow)
-		.Title(FText::FromString(TEXT("Help")))
-		.ClientSize(PjcWidgets::GetContentSize(Content))
-		.SupportsMaximize(false)
-		.SupportsMinimize(false)
-		.SizingRule(ESizingRule::Autosized);
-	// clang-format on
-	Content->Window = HelpWindow;
-	HelpWindow->SetContent(Content);
 	PjcTabs::SetWindowOpen(true);
-	PjcWidgets::ShowModal(HelpWindow);
-	if (Content->bReport) {
-		SPjcReportWindow::Open();
-	}
+	if (SPjcWindow::Show(MakeView()) == 0) SPjcReportWindow::Open();
 	PjcTabs::SetWindowOpen(false);
-}
-
-void SPjcHelpWindow::Close(const bool bInReport) {
-	bReport = bInReport;
-	if (const TSharedPtr<SWindow> Owner = Window.Pin()) {
-		Owner->RequestDestroyWindow();
-	}
 }
 
 FString SPjcHelpWindow::GetPluginVersion() {
@@ -359,7 +255,6 @@ FString SPjcHelpWindow::GetSystemInfo() {
 }
 
 void SPjcReportWindow::Construct(const FArguments& InArgs) {
-	Window = InArgs._Window;
 	SystemText = SPjcHelpWindow::GetSystemInfo();
 	SettingsText = GetScanSettingsText();
 	ScanText = GetLastScanText();
@@ -385,6 +280,7 @@ void SPjcReportWindow::Construct(const FArguments& InArgs) {
 		// clang-format off
 		return SNew(SCheckBox)
 			.Style(&PjcShim::GetCheckBoxStyle())
+			.Cursor(EMouseCursor::Hand)
 			.IsEnabled(!bPart || !Text.IsEmpty())
 			.IsChecked_Lambda([Flag]() { return *Flag ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 			.OnCheckStateChanged_Lambda([Flag](const ECheckBoxState State) { *Flag = State == ECheckBoxState::Checked; })
@@ -428,137 +324,67 @@ void SPjcReportWindow::Construct(const FArguments& InArgs) {
 	// clang-format off
 	ChildSlot
 	[
-		SNew(SBorder).BorderImage(PjcShim::GetBrushPage()).Padding(0.0f)
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
 		[
-			SNew(SVerticalBox)
-			+ SVerticalBox::Slot().FillHeight(1.0f).Padding(FMargin {16.0f, 12.0f})
+			SNew(STextBlock).Text(FText::FromString(TEXT("Title")))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 2.0f, 0.0f, 8.0f})
+		[
+			SNew(SEditableTextBox)
+#if ENGINE_MAJOR_VERSION < 5
+			.Style(&PjcShim::GetTextBoxStyle427())
+#endif
+			.HintText(FText::FromString(TEXT("Short summary")))
+			.OnTextChanged_Lambda([this](const FText& Text) { Title = Text.ToString(); })
+		]
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(STextBlock).Text(FText::FromString(TEXT("What happened")))
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 2.0f, 0.0f, 8.0f})
+		[
+			SNew(SBox).HeightOverride(64.0f)
+			[
+				SNew(SMultiLineEditableTextBox)
+#if ENGINE_MAJOR_VERSION < 5
+				.Style(&PjcShim::GetTextBoxStyle427())
+#endif
+				.HintText(FText::FromString(TEXT("What you did, what you expected, what happened")))
+				.OnTextChanged_Lambda([this](const FText& Text) { WhatHappened = Text.ToString(); })
+			]
+		]
+		+ SVerticalBox::Slot().FillHeight(1.0f)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {0.0f, 0.0f, 14.0f, 0.0f})
+			[
+				SNew(SBox).WidthOverride(240.0f)
+				[
+					Include
+				]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.0f)
 			[
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					SNew(STextBlock).Text(FText::FromString(TEXT("Title")))
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 2.0f, 0.0f, 8.0f})
-				[
-					SNew(SEditableTextBox)
-#if ENGINE_MAJOR_VERSION < 5
-					.Style(&PjcShim::GetTextBoxStyle427())
-#endif
-					.HintText(FText::FromString(TEXT("Short summary")))
-					.OnTextChanged_Lambda([this](const FText& Text) { Title = Text.ToString(); })
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(STextBlock).Text(FText::FromString(TEXT("What happened")))
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 2.0f, 0.0f, 8.0f})
-				[
-					SNew(SBox).HeightOverride(64.0f)
-					[
-						SNew(SMultiLineEditableTextBox)
-#if ENGINE_MAJOR_VERSION < 5
-						.Style(&PjcShim::GetTextBoxStyle427())
-#endif
-						.HintText(FText::FromString(TEXT("What you did, what you expected, what happened")))
-						.OnTextChanged_Lambda([this](const FText& Text) { WhatHappened = Text.ToString(); })
-					]
-				]
-				+ SVerticalBox::Slot().FillHeight(1.0f)
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {0.0f, 0.0f, 14.0f, 0.0f})
-					[
-						SNew(SBox).WidthOverride(240.0f)
-						[
-							Include
-						]
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.0f)
-					[
-						SNew(SVerticalBox)
-						+ SVerticalBox::Slot().AutoHeight()
-						[
-							SNew(STextBlock)
-							.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("Preview \u00B7 %s characters"), *PjcFormat::Count(MakeReport().Len()))); })
-							.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-						]
-						+ SVerticalBox::Slot().FillHeight(1.0f).Padding(FMargin {0.0f, 2.0f})
-						[
-							SNew(SMultiLineEditableTextBox)
-#if ENGINE_MAJOR_VERSION < 5
-							.Style(&PjcShim::GetTextBoxStyle427())
-#endif
-							.IsReadOnly(true)
-							.Font(PjcWidgets::GetFontMono(8))
-							.Text_Lambda([this]() { return FText::FromString(MakeReport()); })
-						]
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 8.0f, 0.0f, 0.0f})
-				[
 					SNew(STextBlock)
-					.Text(FText::FromString(TEXT("Nothing is sent automatically. GitHub issues are public. Check the preview before you post.")))
+					.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("Preview \u00B7 %s characters"), *PjcFormat::Count(MakeReport().Len()))); })
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.AutoWrapText(true)
 				]
-			]
-			+ SVerticalBox::Slot().AutoHeight()
-			[
-				SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder"))).Padding(FMargin {16.0f, 8.0f})
+				+ SVerticalBox::Slot().FillHeight(1.0f).Padding(FMargin {0.0f, 2.0f})
 				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth()
-					[
-						SNew(SButton)
+SNew(SBox).MinDesiredHeight(260.0f)
+[
+	SNew(SMultiLineEditableTextBox)
 #if ENGINE_MAJOR_VERSION < 5
-						.ButtonStyle(&PjcShim::GetButtonStyle427(false))
-						.ForegroundColor(FSlateColor::UseForeground())
+	.Style(&PjcShim::GetTextBoxStyle427())
 #endif
-						.ContentPadding(FMargin {12.0f, 2.0f})
-						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Saves the report as a text file. Attach it or send it another way"))))
-						.OnClicked_Lambda([this]() {
-							SaveAsFile();
-							return FReply::Handled();
-						})
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Save as file\u2026")))
-						]
-					]
-					+ SHorizontalBox::Slot().FillWidth(1.0f)
-					+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
-					[
-						SNew(SButton)
-#if ENGINE_MAJOR_VERSION < 5
-						.ButtonStyle(&PjcShim::GetButtonStyle427(false))
-						.ForegroundColor(FSlateColor::UseForeground())
-#endif
-						.ContentPadding(FMargin {12.0f, 2.0f})
-						.OnClicked_Lambda([this]() {
-							Close();
-							return FReply::Handled();
-						})
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Cancel")))
-						]
-					]
-					+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
-					[
-						SNew(SButton)
-#if ENGINE_MAJOR_VERSION < 5
-						.ForegroundColor(FSlateColor::UseForeground())
-#endif
-						.ButtonStyle(&PjcShim::GetPrimaryButtonStyle())
-						.ContentPadding(FMargin {12.0f, 2.0f})
-						.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Opens a new GitHub issue with this title and text. A long report is copied to the clipboard instead."))))
-						.OnClicked_Lambda([this]() {
-							OpenIssue();
-							Close();
-							return FReply::Handled();
-						})
-						[
-							SNew(STextBlock).Text(FText::FromString(TEXT("Open GitHub issue")))
-						]
-					]
+	.IsReadOnly(true)
+	.Font(PjcWidgets::GetFontMono(8))
+	.Text_Lambda([this]() { return FText::FromString(MakeReport()); })
+]
 				]
 			]
 		]
@@ -567,16 +393,25 @@ void SPjcReportWindow::Construct(const FArguments& InArgs) {
 }
 
 void SPjcReportWindow::Open() {
-	// clang-format off
-	const TSharedRef<SWindow> ReportWindow = SNew(SWindow)
-		.Title(FText::FromString(TEXT("Report a bug")))
-		.ClientSize(FVector2D {780.0f, 560.0f})
-		.SupportsMaximize(false)
-		.SupportsMinimize(false)
-		.SizingRule(ESizingRule::UserSized);
-	// clang-format on
-	ReportWindow->SetContent(SNew(SPjcReportWindow).Window(ReportWindow));
-	PjcWidgets::ShowModal(ReportWindow);
+	const TSharedRef<SPjcReportWindow> Form = SNew(SPjcReportWindow);
+	FPjcWindowView View;
+	View.Title = TEXT("Help");
+	View.Icon = TEXT("Help");
+	View.Heading = TEXT("Report a bug");
+	View.Text = TEXT("Nothing is sent automatically. GitHub issues are public. Check the preview before you post.");
+	View.Width = 780.0f;
+	View.Parts.Add({Form, true});
+	View.Buttons.SetNum(3);
+	View.Buttons[0].Label = TEXT("Save as file\u2026");
+	View.Buttons[0].ToolTip = TEXT("Saves the report as a text file. Attach it or send it another way");
+	View.Buttons[0].OnClick = [Form]() {
+		Form->SaveAsFile();
+	};
+	View.Buttons[1].Label = TEXT("Cancel");
+	View.Buttons[2].Label = TEXT("Open GitHub issue");
+	View.Buttons[2].ToolTip = TEXT("Opens a new GitHub issue with this title and text. A long report is copied to the clipboard instead.");
+	View.Buttons[2].Look = EPjcWindowButton::Main;
+	if (SPjcWindow::Show(View) == 2) Form->OpenIssue();
 }
 
 FString SPjcReportWindow::GetScanSettingsText() {
@@ -721,9 +556,16 @@ void SPjcReportWindow::OpenIssue() const {
 	if (Url.Len() > PjcHelpMaxUrl) {
 		FPlatformApplicationMisc::ClipboardCopy(*Report);
 		Url = Base + TEXT("&body=") + PjcHelpUrlEncode(TEXT("(paste the report from the clipboard here)"));
-		UPjcSubsystem::ShowNotification(
-			TEXT("Report is long and was copied to the clipboard. Paste it into the issue"), SNotificationItem::CS_Success, 5.0f
-		);
+		FPjcWindowView View;
+		View.Title = TEXT("Help");
+		View.Icon = TEXT("Save");
+		View.Heading = TEXT("Paste the report into the issue");
+		View.Text = TEXT("It is too long for the link. It is in the clipboard now: press Ctrl+V on the GitHub page.");
+		View.Buttons.SetNum(2);
+		View.Buttons[0].Label = TEXT("Cancel");
+		View.Buttons[1].Label = TEXT("Open GitHub issue");
+		View.Buttons[1].Look = EPjcWindowButton::Main;
+		if (SPjcWindow::Show(View) != 1) return;
 	}
 	FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
 }
@@ -743,11 +585,5 @@ void SPjcReportWindow::SaveAsFile() const {
 
 	if (FFileHelper::SaveStringToFile(MakeReport(), *Files[0])) {
 		UPjcSubsystem::ShowNotification(TEXT("Saved ") + FPaths::GetCleanFilename(Files[0]), SNotificationItem::CS_Success, 3.0f);
-	}
-}
-
-void SPjcReportWindow::Close() const {
-	if (const TSharedPtr<SWindow> Pinned = Window.Pin()) {
-		Pinned->RequestDestroyWindow();
 	}
 }

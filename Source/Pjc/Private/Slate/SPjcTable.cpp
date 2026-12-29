@@ -271,43 +271,6 @@ namespace
 
 // FPjcTable
 
-FPjcTable FPjcTable::MakeAssets(const TArray<FAssetData>& Assets, const TArray<int64>& Sizes, const TArray<FString>& HeldBy, const bool bFolder) {
-	FPjcTable Table;
-	const bool bHeld = HeldBy.Num() > 0;
-	PjcTableAssetColumns(Table, bHeld, bFolder);
-	int64 Total = 0;
-	for (int32 Index = 0; Index < Assets.Num(); ++Index) {
-		const int64 Size = Sizes.IsValidIndex(Index) ? Sizes[Index] : UPjcSubsystem::GetAssetSize(Assets[Index]);
-		const FString* Held = bHeld && HeldBy.IsValidIndex(Index) ? &HeldBy[Index] : nullptr;
-		PjcTableAddAsset(Table, Assets[Index], Assets[Index].PackageName, Size, Held, bFolder);
-		Total += Size;
-	}
-	Table.Total = Plural(Assets.Num(), TEXT("asset"));
-	Table.TotalValue = PjcFormat::Size(Total);
-	return Table;
-}
-
-FPjcTable FPjcTable::MakePackages(const TArray<FName>& Packages, const TArray<int64>& Sizes, const TArray<FString>& HeldBy, const bool bFolder) {
-	FPjcTable Table;
-	const bool bHeld = HeldBy.Num() > 0;
-	PjcTableAssetColumns(Table, bHeld, bFolder);
-	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
-	int64 Total = 0;
-	for (int32 Index = 0; Index < Packages.Num(); ++Index) {
-		TArray<FAssetData> Found;
-		UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPackageName(Packages[Index], Found);
-		const FAssetData Asset = Found.Num() > 0 ? Found[0] : FAssetData {};
-		const int64 OnDisk = Asset.IsValid() ? UPjcSubsystem::GetAssetSize(Asset) : Result.GetSize(Packages[Index]);
-		const int64 Size = Sizes.IsValidIndex(Index) ? Sizes[Index] : OnDisk;
-		const FString* Held = bHeld && HeldBy.IsValidIndex(Index) ? &HeldBy[Index] : nullptr;
-		PjcTableAddAsset(Table, Asset, Packages[Index], Size, Held, bFolder);
-		Total += Size;
-	}
-	Table.Total = Plural(Packages.Num(), TEXT("asset"));
-	Table.TotalValue = PjcFormat::Size(Total);
-	return Table;
-}
-
 FPjcTable FPjcTable::MakeFiles(const TArray<FString>& Files) {
 	FPjcTable Table;
 	Table.Columns = {
@@ -448,16 +411,6 @@ void SPjcTable::Construct(const FArguments& InArgs) {
 		];
 
 	const TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
-	if (Table.bTotalOnTop) {
-		Content->AddSlot().AutoHeight()
-		[
-			Total
-		];
-		Content->AddSlot().AutoHeight()
-		[
-			TotalLine
-		];
-	}
 	Content->AddSlot().AutoHeight()
 	[
 		SNew(SBox).HeightOverride(ListHeight)
@@ -470,16 +423,14 @@ void SPjcTable::Construct(const FArguments& InArgs) {
 			.OnGenerateRow_Lambda([this](FRowPtr Row, const TSharedRef<STableViewBase>& Owner) { return MakeRow(Row, Owner); })
 		]
 	];
-	if (!Table.bTotalOnTop) {
-		Content->AddSlot().AutoHeight()
-		[
-			TotalLine
-		];
-		Content->AddSlot().AutoHeight()
-		[
-			Total
-		];
-	}
+	Content->AddSlot().AutoHeight()
+	[
+		TotalLine
+	];
+	Content->AddSlot().AutoHeight()
+	[
+		Total
+	];
 
 	ChildSlot
 	[

@@ -1,6 +1,7 @@
 // Copyright Ashot Barkhudaryan. All Rights Reserved.
 
 #include "Slate/SPjcTabIssues.h"
+#include "Slate/SPjcWindow.h"
 #include "FileHelpers.h"
 #include "Slate/PjcActions.h"
 #include "ContentBrowserModule.h"
@@ -10,7 +11,6 @@
 #include "Slate/SPjcDeleteDialog.h"
 #include "Slate/PjcProblems.h"
 #include "Slate/SPjcFilterPills.h"
-#include "Slate/SPjcFixWindow.h"
 #include "Slate/SPjcScanBar.h"
 #include "Slate/SPjcToolFrame.h"
 #include "PjcFormat.h"
@@ -117,12 +117,28 @@ namespace
 		return FPaths::GetPath(Package.ToString()).Mid(1);
 	}
 
-	FPjcFixStat PjcIssueStat(const int32 Num, const TCHAR* Label, const TCHAR* Color) {
-		FPjcFixStat Stat;
-		Stat.Num = Num;
-		Stat.Label = Label;
-		Stat.Color = Color;
-		return Stat;
+	// What a redirector is, for the windows that fix it
+	FString PjcIssueStateText(const EPjcRedirectorState State) {
+		switch (State) {
+			case EPjcRedirectorState::InUse :		 return TEXT("Assets use it");
+			case EPjcRedirectorState::UsedByUnused : return TEXT("Unused assets use it");
+			case EPjcRedirectorState::NamedInFiles : return TEXT("Named in code or settings");
+			case EPjcRedirectorState::UsedOutside :	 return TEXT("Used outside the scan");
+			case EPjcRedirectorState::TargetUnused : return TEXT("Its asset is unused");
+			case EPjcRedirectorState::Broken :		 return TEXT("Its asset is missing");
+			default :								 return TEXT("Nothing uses it");
+		}
+	}
+
+	void PjcIssueButton(FPjcWindowView& View, const FString& Label, const EPjcWindowButton Look, const bool bEnabled = true) {
+		FPjcWindowButton& Button = View.Buttons.AddDefaulted_GetRef();
+		Button.Label = Label;
+		Button.Look = Look;
+		if (!bEnabled) {
+			Button.IsEnabled = []() {
+				return false;
+			};
+		}
 	}
 
 	FString PjcIssueRelative(const FString& AbsolutePath) {
@@ -1439,7 +1455,7 @@ FText SPjcTabIssues::GetSelectionText() const {
 void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 	if (Indices.Num() == 0) return;
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) {
-		UPjcSubsystem::ShowNotification(TEXT("Assets are still loading. Wait, then fix again"), SNotificationItem::CS_Fail, 4.0f);
+		PjcProblems::Show(PjcProblems::MakeLoading(TEXT("Issues")));
 		return;
 	}
 
@@ -1477,132 +1493,104 @@ void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 		Plan.Users = Users.Array();
 		return Plan;
 	};
-	// a redirector: its name, the real asset at the end of its chain, the folders, its state
+	// a redirector: its name and the real asset at the end of its chain, then the folders
 	const auto RedirectorRow = [this](const int32 Index) {
 		const FPjcRedirectorInfo& Info = Redirectors[Index];
-		FPjcFixRow Row;
+		FPjcWindowRow Row;
 		Row.Name = FPackageName::GetShortName(Info.Asset.PackageName);
-		Row.Target = Info.FinalTarget.IsNone() ? FString {} : FPackageName::GetShortName(Info.FinalTarget);
-		Row.bTargetMissing = !Info.bTargetExists;
-		const FString To = Info.FinalTarget.IsNone() ? FString {} : TEXT(" \u2192 ") + PjcIssueFolder(Info.FinalTarget);
-		const FString Through = Info.Via.Num() > 0 ? TEXT(" \u00B7 through ") + PjcIssuePlural(Info.Via.Num(), TEXT("redirector")) : FString {};
-		Row.Detail = PjcIssueFolder(Info.Asset.PackageName) + To + Through;
-		Row.Pill = PjcIssues::GetStateName(Info.State);
-		Row.PillColor = PjcIssueStateColor(Info.State);
+		Row.Detail = PjcIssueFolder(Info.Asset.PackageName);
+		if (!Info.FinalTarget.IsNone()) {
+			Row.Name += TEXT(" \u2192 ") + FPackageName::GetShortName(Info.FinalTarget);
+			Row.Detail += TEXT(" \u2192 ") + PjcIssueFolder(Info.FinalTarget);
+		}
+		Row.Side = PjcIssueStateText(Info.State);
+		if (Info.Via.Num() > 0) Row.ToolTip = TEXT("Through ") + PjcFormat::Plural(Info.Via.Num(), TEXT("redirector"));
 		return Row;
 	};
 
 	const bool bTeam = UPjcSubsystem::ProjectHasVersionControl();
-	const auto Build = [this, MakePlan, RedirectorRow, bTeam]() {
+	bool bShowUsers = false;
+	bool bShowDeleted = false;
+	int32 Repair = INDEX_NONE;
+	const auto Build = [&]() {
 		const FPlan Plan = MakePlan();
 		const int32 Num = Plan.Delete.Num();
-		const int32 NumRedirects = bAddRedirects ? Plan.NumNamed : 0;
-		FPjcFixView View;
-		View.Title = Num > 0 ? TEXT("Fix ") + PjcIssuePlural(Num, TEXT("redirector")) : FString {TEXT("Fix redirectors")};
-		if (Num == 0) {
-			View.Lead = TEXT("None of them can be fixed safely. See the reasons below.");
-		}
-		else if (Plan.Users.Num() > 0) {
-			const FString Which = Num == 1 ? FString {TEXT("the redirector")} : TEXT("the ") + PjcIssuePlural(Num, TEXT("redirector"));
-			const FString Resaved = PjcIssuePlural(Plan.Users.Num(), TEXT("asset"));
-			View.Lead = FString::Printf(TEXT("Resaves %s so they point to the real asset, then deletes %s."), *Resaved, *Which);
-		}
-		else {
-			View.Lead = Num == 1 ? TEXT("Not referenced. Fix deletes it.") : TEXT("Not referenced. Fix deletes them.");
-		}
-		View.Stats.Add(PjcIssueStat(Num, TEXT("deleted"), TEXT("ProjectCleaner.Color.Text")));
-		View.Stats.Add(PjcIssueStat(Plan.Users.Num(), TEXT("resaved"), TEXT("ProjectCleaner.Color.Link")));
-		if (NumRedirects > 0) {
-			View.Stats.Add(PjcIssueStat(NumRedirects, TEXT("redirects added"), TEXT("ProjectCleaner.Color.Reason.Source")));
-		}
-		View.Stats.Add(PjcIssueStat(Plan.Kept.Num(), TEXT("kept"), TEXT("ProjectCleaner.Color.Yellow")));
+		FPjcWindowView View;
+		View.Title = TEXT("Issues");
+		View.Icon = Num > 0 ? TEXT("Link") : TEXT("Issues");
+		View.Color = Num > 0 ? TEXT("Link") : TEXT("Yellow");
+		View.Heading = Num > 0 ? TEXT("Fix ") + PjcFormat::Plural(Num, TEXT("redirector")) : FString {TEXT("No redirector can be fixed now")};
+		View.Text = Num > 0 ? TEXT("A redirector is a link that stays at the old path when an asset moves.") : TEXT("The reasons are below.");
 
-		if (Num > 0) {
-			FPjcFixSection& Section = View.Sections.AddDefaulted_GetRef();
-			Section.Title = TEXT("Redirectors deleted");
-			Section.Color = TEXT("ProjectCleaner.Color.Text");
-			for (const int32 Index : Plan.Delete) {
-				FPjcFixRow Row = RedirectorRow(Index);
-				if (Redirectors[Index].State == EPjcRedirectorState::NamedInFiles) {
-					Row.Detail = Redirectors[Index].KeptBy + TEXT(" \u00B7 a redirect keeps that path working");
-					Row.DetailColor = TEXT("ProjectCleaner.Color.Reason.Source");
-				}
-				Section.Rows.Add(MoveTemp(Row));
-			}
-		}
 		if (Plan.Users.Num() > 0) {
-			FPjcFixSection& Section = View.Sections.AddDefaulted_GetRef();
-			Section.Title = TEXT("Assets resaved");
-			Section.Color = TEXT("ProjectCleaner.Color.Link");
-			for (const FName User : Plan.Users) {
-				FPjcFixRow& Row = Section.Rows.AddDefaulted_GetRef();
-				Row.Name = FPackageName::GetShortName(User);
-				Row.Detail = PjcIssueFolder(User);
-				TArray<FString> Uses;
-				for (const int32 Index : Plan.Delete) {
-					if (Redirectors[Index].UsedBy.Contains(User)) Uses.Add(FPackageName::GetShortName(Redirectors[Index].Asset.PackageName));
-				}
-				Row.Side = TEXT("uses ") + FString::Join(Uses, TEXT(", "));
-				const UPackage* Package = FindPackage(nullptr, *User.ToString());
-				Row.bUnsaved = Package && Package->IsDirty();
+			const TCHAR* Saved = Plan.Users.Num() == 1 ? TEXT(" is saved with the new path") : TEXT(" are saved with the new path");
+			const FString Label = PjcFormat::Plural(Plan.Users.Num(), TEXT("asset")) + Saved;
+			const TSharedRef<SWidget> Users = SNew(SPjcAssetList).Assets(SPjcAssetList::FindAssets(Plan.Users));
+			View.Parts.Add({SPjcWindow::MakeFold(Label, FString {}, Users, bShowUsers)});
+		}
+		if (Num > 0) {
+			TArray<FPjcWindowRow> Rows;
+			for (const int32 Index : Plan.Delete) {
+				FPjcWindowRow Row = RedirectorRow(Index);
+				if (Redirectors[Index].State == EPjcRedirectorState::NamedInFiles) Row.Detail = Redirectors[Index].KeptBy;
+				Rows.Add(MoveTemp(Row));
 			}
+			const FString Label = PjcFormat::Plural(Num, TEXT("redirector")) + (Num == 1 ? TEXT(" is deleted") : TEXT(" are deleted"));
+			const TCHAR* NotUsed = Num == 1 ? TEXT("nothing uses it") : TEXT("nothing uses them");
+			const FString Side = Plan.Users.Num() == 0 && Plan.NumNamed == 0 ? NotUsed : TEXT("");
+			View.Parts.Add({SPjcWindow::MakeFold(Label, Side, SNew(SPjcRowList).Rows(Rows), bShowDeleted)});
 		}
 		if (Plan.Kept.Num() > 0) {
-			FPjcFixSection& Section = View.Sections.AddDefaulted_GetRef();
-			Section.Title = TEXT("Kept");
-			Section.Color = TEXT("ProjectCleaner.Color.Yellow");
+			TArray<FPjcWindowRow> Rows;
 			for (const int32 Index : Plan.Kept) {
 				const FPjcRedirectorInfo& Info = Redirectors[Index];
-				FPjcFixRow Row = RedirectorRow(Index);
-				Row.DetailColor = TEXT("ProjectCleaner.Color.Yellow");
-				if (Info.State == EPjcRedirectorState::NamedInFiles) {
-					Row.Detail = Info.KeptBy + TEXT(". Deleting it breaks that file");
-				}
-				else if (Info.State == EPjcRedirectorState::UsedOutside) {
-					Row.Detail = Info.KeptBy + TEXT(". Fix cannot resave it");
-				}
-				else {
+				FPjcWindowRow Row = RedirectorRow(Index);
+				Row.DetailColor = TEXT("Yellow");
+				Row.Detail = Info.KeptBy;
+				if (Info.State == EPjcRedirectorState::Broken) {
 					const FString Users = PjcIssuePlural(Info.UsedBy.Num(), TEXT("asset uses"), TEXT("assets use"));
-					Row.Detail = FString::Printf(TEXT("%s is missing and %s it"), *Row.Target, *Users);
-					Row.DetailColor = TEXT("ProjectCleaner.Color.Red");
+					const FString Target = FPackageName::GetShortName(Info.FinalTarget);
+					Row.Detail = FString::Printf(TEXT("Its asset %s is missing, and %s it"), *Target, *Users);
+					Row.DetailColor = TEXT("Red");
 					Row.Button = TEXT("Repair\u2026");
-					Row.bButtonCloses = true;
-					Row.OnButton = [this, Index]() {
-						RepairRedirector(Index);
+					Row.OnButton = [&Repair, Index]() {
+						Repair = Index;
+						SPjcWindow::Cancel();
 					};
-					Section.Note = TEXT(
-						"A broken redirector that assets use needs a repair. Repair\u2026 points it to another asset or clears its references."
-					);
 				}
-				Section.Rows.Add(MoveTemp(Row));
+				Rows.Add(MoveTemp(Row));
 			}
+			const FString Label = PjcFormat::Plural(Rows.Num(), TEXT("redirector")) + (Rows.Num() == 1 ? TEXT(" stays") : TEXT(" stay"));
+			View.Parts.Add({PjcWidgets::MakeCardTitle(Label)});
+			View.Parts.Add({SNew(SPjcRowList).Rows(Rows), true});
 		}
 
 		if (Plan.NumNamed > 0) {
-			FPjcFixOption& Option = View.Options.AddDefaulted_GetRef();
-			Option.Label = TEXT("Keep old paths named in files working");
-			const TCHAR* Them = Plan.NumNamed == 1 ? TEXT("it") : TEXT("them");
-			const FString Redirects = PjcIssuePlural(Plan.NumNamed, TEXT("redirect"));
-			Option.Description = FString::Printf(
-				TEXT("Adds %s to Config/DefaultEngine.ini. Then C++, Python or config files that name %s still find the asset."), *Redirects, Them
-			);
-			Option.Value = &bAddRedirects;
+			const TCHAR* Label = Plan.NumNamed == 1 ? TEXT("Keep the old path working for code and settings")
+													: TEXT("Keep the old paths working for code and settings");
+			const FString ToolTip = TEXT("Adds ") + PjcFormat::Plural(Plan.NumNamed, TEXT("redirect")) + TEXT(" to Config/DefaultEngine.ini");
+			View.Parts.Add({SPjcWindow::MakeCheck(Label, ToolTip, bAddRedirects)});
 		}
 		if (Num > 0) {
-			FPjcFixOption& Option = View.Options.AddDefaulted_GetRef();
-			Option.Label = TEXT("Delete folders left empty");
-			Option.Description = TEXT("Folders that held only the deleted redirectors.");
-			Option.Value = &bDeleteEmptyFolders;
+			View.Parts.Add({SPjcWindow::MakeCheck(
+				TEXT("Delete folders that become empty"), TEXT("Only folders that held these redirectors"), bDeleteEmptyFolders
+			)});
 		}
 		if (bTeam && Num > 0) {
-			View.WarningTitle = TEXT("Team projects");
-			View.Warning = TEXT("Fix redirectors after everyone has checked in. Unsubmitted work may still use the old paths.");
+			const TCHAR* Team = TEXT("Ask your team to check in first. Work that is not checked in can still use the old paths.");
+			View.Parts.Add({SPjcWindow::MakeNote(Team, TEXT("ProjectCleaner.Color.Yellow"), View.Width)});
 		}
-		View.Confirm = Num > 0 ? TEXT("Fix ") + PjcFormat::Count(Num) : FString {TEXT("Fix")};
-		View.bConfirmEnabled = Num > 0;
+		View.SetRestoreFooter();
+		PjcIssueButton(View, TEXT("Cancel"), EPjcWindowButton::Plain);
+		PjcIssueButton(View, Num > 0 ? View.Heading : FString {TEXT("Fix")}, EPjcWindowButton::Main, Num > 0);
 		return View;
 	};
-	if (!SPjcFixWindow::Show(TEXT("Fix redirectors"), Build)) return;
+	const int32 Clicked = SPjcWindow::ShowLive(Build);
+	if (Repair != INDEX_NONE) {
+		RepairRedirector(Repair);
+		return;
+	}
+	if (Clicked != 1) return;
 
 	const FPlan Plan = MakePlan();
 	if (Plan.Delete.Num() == 0 || !SaveFirst(Plan.Users)) return;
@@ -1620,7 +1608,7 @@ void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 void SPjcTabIssues::RepairRedirector(const int32 Index) {
 	if (!Redirectors.IsValidIndex(Index)) return;
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) {
-		UPjcSubsystem::ShowNotification(TEXT("Asset Registry is still loading. Repair again when it has finished"), SNotificationItem::CS_Fail, 4.0f);
+		PjcProblems::Show(PjcProblems::MakeLoading(TEXT("Issues")));
 		return;
 	}
 
@@ -1642,34 +1630,21 @@ void SPjcTabIssues::RepairRedirector(const int32 Index) {
 		break;
 	}
 
-	const TSharedRef<int32> Choice = MakeShared<int32>(0);
-	const TSharedRef<FAssetData> Picked = MakeShared<FAssetData>();
-	const auto Build = [Info, Name, TargetName, TargetClass, Suggestion, Choice, Picked]() {
+	int32 Choice = 0;
+	FAssetData Picked;
+	const auto Build = [&]() {
 		const int32 NumUsers = Info.UsedBy.Num();
-		const FString Users = PjcIssuePlural(NumUsers, TEXT("asset uses"), TEXT("assets use"));
-		FPjcFixView View;
-		View.Title = TEXT("Repair ") + Name;
-		const FString Folder = PjcIssueFolder(Info.FinalTarget);
-		View.Lead = FString::Printf(TEXT("It points to %s (%s), which is missing. %s it. The reference loads empty."), *TargetName, *Folder, *Users);
+		const FString Users = PjcFormat::Plural(NumUsers, TEXT("asset")) + (NumUsers == 1 ? TEXT(" still uses") : TEXT(" still use"));
+		FPjcWindowView View;
+		View.Title = TEXT("Issues");
+		View.Icon = TEXT("Link");
+		View.Color = TEXT("Red");
+		View.Heading = TargetName + TEXT(" is missing");
+		View.Text = FString::Printf(TEXT("%s it, through the redirector %s."), *Users, *Name);
+		View.Parts.Add({SNew(SPjcAssetList).Assets(SPjcAssetList::FindAssets(Info.UsedBy)).NumVisible(4).CanOpen(true), true});
 
-		FPjcFixSection& Section = View.Sections.AddDefaulted_GetRef();
-		Section.Title = TEXT("Used by");
-		Section.Color = TEXT("ProjectCleaner.Color.Red");
-		for (const FName User : Info.UsedBy) {
-			FPjcFixRow& Row = Section.Rows.AddDefaulted_GetRef();
-			Row.Name = FPackageName::GetShortName(User);
-			Row.Detail = PjcIssueFolder(User);
-			Row.Button = TEXT("Open");
-			Row.OnButton = [User]() {
-				TArray<FAssetData> Assets;
-				UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPackageName(User, Assets);
-				if (Assets.Num() > 0) UPjcSubsystem::OpenAssetEditor(Assets[0]);
-			};
-		}
-
-		// point to another asset: an asset picker of its type, and an asset with the same name to take at once
-		const FString PickedPath = Picked->IsValid() ? PjcShim::GetObjectPathString(*Picked) : FString {};
-		const TSharedRef<SVerticalBox> Picker = SNew(SVerticalBox);
+		// an asset picker of its type, and an asset with the same name to take at once
+		const TSharedRef<SVerticalBox> Picker = SNew(SVerticalBox).IsEnabled(Choice == 0);
 		// clang-format off
 		Picker->AddSlot().AutoHeight().HAlign(HAlign_Left)
 		[
@@ -1677,81 +1652,83 @@ void SPjcTabIssues::RepairRedirector(const int32 Index) {
 			[
 				SNew(SObjectPropertyEntryBox)
 				.AllowedClass(TargetClass ? TargetClass : UObject::StaticClass())
-				.ObjectPath(PickedPath)
+				.ObjectPath(Picked.IsValid() ? PjcShim::GetObjectPathString(Picked) : FString {})
 				.AllowClear(false)
 				.DisplayThumbnail(false)
-				.OnObjectChanged_Lambda([Picked](const FAssetData& Asset) {
-					*Picked = Asset;
-					SPjcFixWindow::RefreshOpen();
+				.OnObjectChanged_Lambda([&Picked](const FAssetData& Asset) {
+					Picked = Asset;
+					SPjcWindow::Refresh();
 				})
 			]
 		];
 		// clang-format on
-		if (Suggestion.IsValid() && Suggestion.PackageName != Picked->PackageName) {
-			const FString SuggestionName = Suggestion.AssetName.ToString();
+		if (Suggestion.IsValid() && Suggestion.PackageName != Picked.PackageName) {
+			const FString SameName = FString::Printf(TEXT("Same name: %s"), *Suggestion.PackageName.ToString().Mid(1));
 			// clang-format off
-			Picker->AddSlot().AutoHeight().Padding(FMargin {0.0f, 6.0f, 0.0f, 0.0f})
+			Picker->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(FMargin {0.0f, 6.0f, 0.0f, 0.0f})
 			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				SNew(SButton)
+				.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
+				.ContentPadding(FMargin {0.0f})
+				.Cursor(EMouseCursor::Hand)
+				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Click to choose this asset"))))
+				.OnClicked_Lambda([&Picked, &Suggestion]() {
+					Picked = Suggestion;
+					SPjcWindow::Refresh();
+					return FReply::Handled();
+				})
 				[
-					SNew(STextBlock).Text(FText::FromString(TEXT("Same name:"))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {4.0f, 0.0f})
-				[
-					SNew(SButton)
-					.ButtonStyle(&FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("NoBorder"))
-					.ContentPadding(FMargin {2.0f, 0.0f})
-					.OnClicked_Lambda([Picked, Suggestion]() {
-						*Picked = Suggestion;
-						SPjcFixWindow::RefreshOpen();
-						return FReply::Handled();
-					})
-					[
-						SNew(STextBlock).Text(FText::FromString(SuggestionName)).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Link"))
-					]
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(FText::FromString(PjcIssueFolder(Suggestion.PackageName))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					SNew(STextBlock).Text(FText::FromString(SameName)).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Link"))
 				]
 			];
 			// clang-format on
 		}
-		const FString TheUsers = NumUsers == 1 ? FString {TEXT("the asset")} : TEXT("the ") + PjcIssuePlural(NumUsers, TEXT("asset"));
-		FPjcFixChoice& Point = View.Choices.AddDefaulted_GetRef();
-		Point.Title = TEXT("Point to another asset");
-		Point.Description = FString::Printf(TEXT("The redirector points there. Then Fix resaves %s and deletes the redirector."), *TheUsers);
-		if (TargetClass) {
-			Point.Description += FString::Printf(TEXT(" Only assets of its type (%s) load in its place."), *TargetClass->GetName());
+		const FString Type = TargetClass ? TEXT("An asset of the same type: ") + TargetClass->GetName() : FString {TEXT("Its type is not known")};
+		const FString Both = NumUsers == 1 ? TEXT("The asset loses its link to ") : TEXT("The assets lose their link to ");
+		// clang-format off
+		View.Parts.Add({
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SPjcWindow::MakeChoice(TEXT("Use another asset instead"), Type, Choice, 0)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {22.0f, 6.0f, 0.0f, 12.0f})
+			[
+				Picker
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SPjcWindow::MakeChoice(TEXT("Remove the reference"), TEXT("It already loads empty"), Choice, 1)
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {22.0f, 2.0f, 0.0f, 0.0f})
+			[
+				SNew(STextBlock).Text(FText::FromString(Both + TargetName + TEXT("."))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+		});
+		// clang-format on
+		if (UPjcSubsystem::ProjectHasVersionControl()) {
+			View.FooterIcon = TEXT("Reset");
+			View.FooterColor = TEXT("Ok");
+			View.FooterText = TEXT("Or restore it from version control");
+			View.FooterToolTip = FString::Printf(TEXT("Restore %s, then fix the redirector"), *Info.FinalTarget.ToString());
 		}
-		Point.Extra = Picker;
-		FPjcFixChoice& Clear = View.Choices.AddDefaulted_GetRef();
-		Clear.Title = TEXT("Clear the references");
-		Clear.bDanger = true;
-		const TCHAR* Lose = NumUsers == 1 ? TEXT("The asset loses") : TEXT("The assets lose");
-		const TCHAR* Them = NumUsers == 1 ? TEXT("it") : TEXT("them");
-		Clear.Description = FString::Printf(TEXT("%s the reference. It already loads empty. Fix resaves %s and deletes the redirector."), Lose, Them);
-		View.Choice = &Choice.Get();
-		View.Tip = FString::Printf(TEXT("Or restore %s from version control. Then fix the redirector as usual."), *Info.FinalTarget.ToString());
-		if (*Choice == 0) {
-			View.Confirm = TEXT("Point and fix");
-			View.bConfirmEnabled = Picked->IsValid();
+		PjcIssueButton(View, TEXT("Cancel"), EPjcWindowButton::Plain);
+		if (Choice == 0) {
+			PjcIssueButton(View, TEXT("Replace"), EPjcWindowButton::Main, Picked.IsValid());
 		}
 		else {
-			View.Confirm = TEXT("Clear and delete");
-			View.bConfirmDanger = true;
+			PjcIssueButton(View, NumUsers == 1 ? TEXT("Remove reference") : TEXT("Remove references"), EPjcWindowButton::Danger);
 		}
 		return View;
 	};
-	if (!SPjcFixWindow::Show(TEXT("Repair redirector"), Build) || !SaveFirst(Info.UsedBy)) return;
+	if (SPjcWindow::ShowLive(Build) != 1 || !SaveFirst(Info.UsedBy)) return;
 
 	FPjcRedirectorFixOptions Options;
 	Options.bDeleteEmptyFolders = true;
-	if (*Choice == 0) {
-		const FString Error = UPjcSubsystem::RepointRedirector(Info.Asset, *Picked);
+	if (Choice == 0) {
+		const FString Error = UPjcSubsystem::RepointRedirector(Info.Asset, Picked);
 		if (!Error.IsEmpty()) {
-			UPjcSubsystem::ShowNotification(FString::Printf(TEXT("%s was not repaired: %s"), *Name, *Error), SNotificationItem::CS_Fail, 6.0f);
+			PjcProblems::Show(PjcProblems::MakeNotRepaired(Name, Error));
 			return;
 		}
 	}
@@ -1781,36 +1758,7 @@ void SPjcTabIssues::ShowFixResult(const FPjcRedirectorFixResult& Result) {
 		return;
 	}
 
-	// what stays, why, and what to do
-	const auto Build = [Result, NumDeleted]() {
-		const int32 NumKept = Result.Kept.Num();
-		FPjcFixView View;
-		const FString Fixed = FString::Printf(TEXT("Fixed %s of %s"), *PjcFormat::Count(NumDeleted), *PjcFormat::Count(NumDeleted + NumKept));
-		// assets resaved but no redirector deleted: part of the work is done, a fix again finishes it
-		View.Title = NumDeleted > 0 ? Fixed : FString {Result.NumResaved > 0 ? TEXT("Partly fixed") : TEXT("Nothing was fixed")};
-		const TCHAR* Stay = NumKept == 1 ? TEXT("stays") : TEXT("stay");
-		View.Lead = FString::Printf(TEXT("%s %s. Remaining redirectors still work."), *PjcIssuePlural(NumKept, TEXT("redirector")), Stay);
-		View.Stats.Add(PjcIssueStat(NumDeleted, TEXT("deleted"), TEXT("ProjectCleaner.Color.Text")));
-		View.Stats.Add(PjcIssueStat(Result.NumResaved, TEXT("resaved"), TEXT("ProjectCleaner.Color.Link")));
-		if (Result.NumRedirects > 0) {
-			View.Stats.Add(PjcIssueStat(Result.NumRedirects, TEXT("redirects added"), TEXT("ProjectCleaner.Color.Reason.Source")));
-		}
-		View.Stats.Add(PjcIssueStat(NumKept, TEXT("kept"), TEXT("ProjectCleaner.Color.Yellow")));
-		FPjcFixSection& Section = View.Sections.AddDefaulted_GetRef();
-		Section.Title = TEXT("Kept");
-		Section.Color = TEXT("ProjectCleaner.Color.Yellow");
-		for (const auto& Pair : Result.Kept) {
-			FPjcFixRow& Row = Section.Rows.AddDefaulted_GetRef();
-			Row.Name = FPackageName::GetShortName(Pair.Key);
-			Row.Detail = Pair.Value;
-			Row.DetailColor = TEXT("ProjectCleaner.Color.Yellow");
-			Row.Hint = Result.KeptHints.FindRef(Pair.Key);
-		}
-		View.bCancel = false;
-		View.Confirm = TEXT("OK");
-		return View;
-	};
-	SPjcFixWindow::Show(TEXT("Fix redirectors"), Build);
+	SPjcWindow::Show(PjcProblems::MakeRedirectorsKept(Result));
 }
 
 bool SPjcTabIssues::SaveFirst(const TArray<FName>& Packages) {
@@ -1821,28 +1769,20 @@ bool SPjcTabIssues::SaveFirst(const TArray<FName>& Packages) {
 	}
 	if (Dirty.Num() == 0) return true;
 
-	const auto Build = [Dirty]() {
-		FPjcFixView View;
-		View.Title = TEXT("Save changes first");
-		const TCHAR* Have = Dirty.Num() == 1 ? TEXT("has") : TEXT("have");
-		View.Lead = FString::Printf(
-			TEXT("%s that Fix resaves %s unsaved changes. Save and fix saves them first. Cancel fixes nothing."),
-			*PjcIssuePlural(Dirty.Num(), TEXT("asset")),
-			Have
-		);
-		FPjcFixSection& Section = View.Sections.AddDefaulted_GetRef();
-		Section.Title = TEXT("Unsaved");
-		Section.Color = TEXT("ProjectCleaner.Color.Yellow");
-		for (const UPackage* Package : Dirty) {
-			FPjcFixRow& Row = Section.Rows.AddDefaulted_GetRef();
-			Row.Name = FPackageName::GetShortName(Package->GetFName());
-			Row.Detail = PjcIssueFolder(Package->GetFName());
-			Row.bUnsaved = true;
-		}
-		View.Confirm = TEXT("Save and fix");
-		return View;
-	};
-	if (!SPjcFixWindow::Show(TEXT("Save changes first"), Build)) return false;
+	TArray<FName> Names;
+	for (const UPackage* Package : Dirty) Names.Add(Package->GetFName());
+	const bool bOne = Dirty.Num() == 1;
+	FPjcWindowView View;
+	View.Title = TEXT("Issues");
+	View.Icon = TEXT("Save");
+	View.Color = TEXT("Yellow");
+	View.Heading = TEXT("Save ") + PjcFormat::Plural(Dirty.Num(), TEXT("asset")) + TEXT(" first");
+	View.Text = bOne ? TEXT("The fix must change it, but it has unsaved work.") : TEXT("The fix must change them, but they have unsaved work.");
+	View.Parts.Add({SNew(SPjcAssetList).Assets(SPjcAssetList::FindAssets(Names)), true});
+	PjcIssueButton(View, TEXT("Cancel"), EPjcWindowButton::Plain);
+	PjcIssueButton(View, TEXT("Save and fix"), EPjcWindowButton::Main);
+	if (SPjcWindow::Show(View) != 1) return false;
+
 	return FEditorFileUtils::PromptForCheckoutAndSave(Dirty, false, false) == FEditorFileUtils::PR_Success;
 }
 

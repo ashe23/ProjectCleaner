@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Slate/SPjcWindow.h"
 #include "Widgets/SCompoundWidget.h"
 
 /**
@@ -14,7 +15,6 @@ class SPjcHelpWindow final : public SCompoundWidget
   public:
 
 	SLATE_BEGIN_ARGS(SPjcHelpWindow) {}
-	SLATE_ARGUMENT(TWeakPtr<SWindow>, Window)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -28,16 +28,11 @@ class SPjcHelpWindow final : public SCompoundWidget
 	// Plugin, engine and OS versions, the project and its last scan, the scan settings in one line
 	static FString GetSystemInfo();
 
-  private:
-
-	void Close(const bool bInReport);
-
-	TWeakPtr<SWindow> Window;
-	bool bReport = false;
+	static FPjcWindowView MakeView();
 };
 
 /**
- * Report a bug window: the user writes what happened, picks what goes in and sees the exact text. Project Cleaner sends
+ * Content of the Report a bug window: the user writes what happened, picks what goes in and sees the exact text. Project Cleaner sends
  * nothing: Open GitHub issue opens a new issue in the browser with the text (or copies a long one), Save as file writes it.
  */
 class SPjcReportWindow final : public SCompoundWidget
@@ -45,7 +40,6 @@ class SPjcReportWindow final : public SCompoundWidget
   public:
 
 	SLATE_BEGIN_ARGS(SPjcReportWindow) {}
-	SLATE_ARGUMENT(TSharedPtr<SWindow>, Window)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -69,9 +63,7 @@ class SPjcReportWindow final : public SCompoundWidget
 
 	void OpenIssue() const;
 	void SaveAsFile() const;
-	void Close() const;
 
-	TWeakPtr<SWindow> Window;
 	FString Title;
 	FString WhatHappened;
 	bool bSystem = true;

@@ -2,7 +2,7 @@
 
 #include "Slate/SPjcScanSettings.h"
 #include "Slate/PjcWidgets.h"
-#include "Slate/SPjcDialog.h"
+#include "Slate/SPjcWindow.h"
 #include "Slate/SPjcScanBar.h"
 #include "PjcConstants.h"
 #include "PjcFormat.h"
@@ -625,16 +625,20 @@ void SPjcScanSettings::ConfirmReset() {
 	const FPjcScanDraft Defaults;
 
 	// what changes, as it is now and as it will be
-	FPjcDialogPart Part;
-	Part.Heading = TEXT("These settings go back to plugin defaults");
-	const auto Flag = [&Part](const TCHAR* Name, const bool bNow, const bool bDefault) {
+	TArray<FPjcWindowRow> Rows;
+	const auto Add = [&Rows](const TCHAR* Name, const FString& Change) {
+		FPjcWindowRow& Row = Rows.AddDefaulted_GetRef();
+		Row.Name = Name;
+		Row.Side = Change;
+	};
+	const auto Flag = [&Add](const TCHAR* Name, const bool bNow, const bool bDefault) {
 		if (bNow != bDefault) {
-			Part.Rows.Emplace(Name, FString::Printf(TEXT("%s \u2192 %s"), bNow ? TEXT("on") : TEXT("off"), bDefault ? TEXT("on") : TEXT("off")));
+			Add(Name, FString::Printf(TEXT("%s \u2192 %s"), bNow ? TEXT("on") : TEXT("off"), bDefault ? TEXT("on") : TEXT("off")));
 		}
 	};
-	const auto List = [&Part](const TCHAR* Name, const TArray<FString>& Items) {
+	const auto List = [&Add](const TCHAR* Name, const TArray<FString>& Items) {
 		if (Items.Num() > 0) {
-			Part.Rows.Emplace(Name, FString::Printf(TEXT("%s \u2192 none"), *PjcFormat::Count(Items.Num())));
+			Add(Name, FString::Printf(TEXT("%s \u2192 none"), *PjcFormat::Count(Items.Num())));
 		}
 	};
 	Flag(TEXT("Project plugins"), Now.bScanProjectPlugins, Defaults.bScanProjectPlugins);
@@ -645,8 +649,20 @@ void SPjcScanSettings::ConfirmReset() {
 	List(TEXT("Excluded folders"), Now.ExcludedFolders);
 	List(TEXT("Excluded classes"), Now.ExcludedClasses);
 	List(TEXT("Excluded assets"), Now.ExcludedAssets);
-	Part.Note = TEXT("Settings are saved to DefaultEditor.ini and the project is scanned again.");
-	if (!SPjcDialog::Show(TEXT("Reset scan settings to defaults"), {Part}, TEXT("Reset and scan"))) return;
+
+	FPjcWindowView View;
+	View.Title = TEXT("Scan settings");
+	View.Icon = TEXT("Reset");
+	View.Heading = TEXT("Reset ") + PjcFormat::Plural(Rows.Num(), TEXT("scan setting"));
+	View.Text = TEXT("Then the project is scanned again.");
+	View.Parts.Add({SNew(SPjcRowList).Rows(Rows).NumVisible(8), true});
+	View.FooterText = TEXT("Your team shares these settings");
+	View.FooterToolTip = TEXT("Saved in Config/DefaultEditor.ini");
+	View.Buttons.SetNum(2);
+	View.Buttons[0].Label = TEXT("Cancel");
+	View.Buttons[1].Label = TEXT("Reset and scan");
+	View.Buttons[1].Look = EPjcWindowButton::Main;
+	if (SPjcWindow::Show(View) != 1) return;
 
 	FPjcScanDraft::Get() = Defaults;
 	FPjcScanDraft::NotifyEdited();

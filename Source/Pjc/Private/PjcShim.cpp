@@ -531,14 +531,6 @@ namespace PjcShim
 #endif
 	}
 
-	EAppReturnType::Type ShowDialog(const FText& Title, const FText& Message, const EAppMsgType::Type MessageType) {
-#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 3
-		return FMessageDialog::Open(MessageType, Message, Title);
-#else
-		return FMessageDialog::Open(MessageType, Message, &Title);
-#endif
-	}
-
 	void UpdateDefaultConfigFile(UObject* InObject) {
 		if (!InObject) return;
 

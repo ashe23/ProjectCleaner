@@ -16,6 +16,7 @@
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -35,6 +36,9 @@ namespace
 	// longer lists have a search box
 	constexpr int32 PjcAssetListSearch = 10;
 	constexpr float PjcAssetListPreview = 40.0f;
+
+	// the window that is open: a modal window can open another one
+	TWeakPtr<SPjcWindow> PjcWindowOpen;
 
 	FLinearColor PjcWindowColor(const FName Name) {
 		return PjcWidgets::GetColor(FName {*(TEXT("ProjectCleaner.Color.") + Name.ToString())});
@@ -61,7 +65,10 @@ void FPjcWindowView::SetRestoreFooter() {
 }
 
 void SPjcWindow::Construct(const FArguments& InArgs) {
-	const FPjcWindowView& View = InArgs._View;
+	SetView(InArgs._View);
+}
+
+void SPjcWindow::SetView(const FPjcWindowView& View) {
 	Width = View.Width;
 
 	const TSharedRef<SHorizontalBox> Heading = SNew(SHorizontalBox);
@@ -246,8 +253,128 @@ FReply SPjcWindow::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEven
 	return FReply::Handled();
 }
 
+void SPjcWindow::Tick(const FGeometry& Geometry, const double Now, const float DeltaTime) {
+	SCompoundWidget::Tick(Geometry, Now, DeltaTime);
+	// here and not in the click: a picker calls back from inside its own menu
+	if (bRebuild && Build) SetView(Build());
+	if (bRebuild || bFit) Fit();
+	bRebuild = false;
+	bFit = false;
+}
+
+void SPjcWindow::Fit() {
+	const TSharedPtr<SWindow> Owner = FSlateApplication::Get().FindWidgetWindow(AsShared());
+	if (!Owner.IsValid()) return;
+
+	const FVector2D Now {GetCachedGeometry().GetLocalSize()};
+	const float Needed = FMath::Clamp(static_cast<float>(PjcWidgets::GetContentSize(AsShared()).Y), PjcWindowMinHeight, PjcWindowMaxHeight);
+	const bool bByUser = FMath::Abs(static_cast<float>(Now.Y) - FitHeight) > 2.0f;
+	const float Height = bByUser ? FMath::Max(Needed, static_cast<float>(Now.Y)) : Needed;
+	if (!bByUser) FitHeight = Needed;
+	const FVector2D Size {static_cast<float>(Now.X), Height};
+	Owner->Resize(SWindow::ComputeWindowSizeForContent(Size) * FSlateApplication::Get().GetApplicationScale() * Owner->GetDPIScaleFactor());
+}
+
+void SPjcWindow::Refresh() {
+	if (const TSharedPtr<SPjcWindow> Open = PjcWindowOpen.Pin()) Open->bRebuild = true;
+}
+
+void SPjcWindow::Cancel() {
+	if (const TSharedPtr<SPjcWindow> Open = PjcWindowOpen.Pin()) Open->Close(INDEX_NONE);
+}
+
+TSharedRef<SWidget> SPjcWindow::MakeFold(const FString& Text, const FString& Side, const TSharedRef<SWidget>& Inner, bool& bOpen) {
+	bool* Open = &bOpen;
+	// clang-format off
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SNew(SButton)
+			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
+			.ContentPadding(FMargin {0.0f, 3.0f})
+			.Cursor(EMouseCursor::Hand)
+			.OnClicked_Lambda([Open]() {
+				*Open = !*Open;
+				if (const TSharedPtr<SPjcWindow> Window = PjcWindowOpen.Pin()) Window->bFit = true;
+				return FReply::Handled();
+			})
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 6.0f, 0.0f})
+				[
+					SNew(SBox).WidthOverride(12.0f).HeightOverride(12.0f)
+					[
+						SNew(SImage).ColorAndOpacity(FSlateColor::UseSubduedForeground()).Image_Lambda([Open]() {
+							return FPjcStyles::Get().GetBrush(*Open ? "ProjectCleaner.Icon.CaretDown" : "ProjectCleaner.Icon.CaretRight");
+						})
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(FText::FromString(Text))
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(FText::FromString(Side)).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				]
+			]
+		]
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 4.0f, 0.0f, 0.0f})
+		[
+			SNew(SBox).Visibility_Lambda([Open]() { return *Open ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				Inner
+			]
+		];
+	// clang-format on
+}
+
+TSharedRef<SWidget> SPjcWindow::MakeCheck(const FString& Label, const FString& ToolTip, bool& Value) {
+	bool* Now = &Value;
+	// clang-format off
+	return SNew(SCheckBox)
+		.Style(&PjcShim::GetCheckBoxStyle())
+		.Cursor(EMouseCursor::Hand)
+		.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
+		.IsChecked_Lambda([Now]() { return *Now ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([Now](const ECheckBoxState State) {
+			*Now = State == ECheckBoxState::Checked;
+			Refresh();
+		})
+		[
+			SNew(STextBlock).Text(FText::FromString(Label))
+		];
+	// clang-format on
+}
+
+TSharedRef<SWidget> SPjcWindow::MakeChoice(const FString& Label, const FString& ToolTip, int32& Choice, const int32 Index) {
+	int32* Now = &Choice;
+	// clang-format off
+	return SNew(SCheckBox)
+		.Style(&FCoreStyle::Get().GetWidgetStyle<FCheckBoxStyle>("RadioButton"))
+		.Cursor(EMouseCursor::Hand)
+		.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
+		.IsChecked_Lambda([Now, Index]() { return *Now == Index ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+		.OnCheckStateChanged_Lambda([Now, Index](const ECheckBoxState) {
+			*Now = Index;
+			Refresh();
+		})
+		[
+			SNew(STextBlock).Text(FText::FromString(Label))
+		];
+	// clang-format on
+}
+
 int32 SPjcWindow::Show(const FPjcWindowView& View) {
+	return ShowLive([View]() {
+		return View;
+	});
+}
+
+int32 SPjcWindow::ShowLive(const TFunction<FPjcWindowView()>& Build) {
+	const FPjcWindowView View = Build();
 	const TSharedRef<SPjcWindow> Content = SNew(SPjcWindow).View(View);
+	Content->Build = Build;
 	const FVector2D Desired = PjcWidgets::GetContentSize(Content);
 	const FVector2D Size {
 	  FMath::Max(View.Width, static_cast<float>(Desired.X)),
@@ -265,9 +392,98 @@ int32 SPjcWindow::Show(const FPjcWindowView& View) {
 	// clang-format on
 	Shown->SetContent(Content);
 	Shown->SetWidgetToFocusOnActivate(Content);
+	Content->FitHeight = Size.Y;
 
+	const TWeakPtr<SPjcWindow> Before = PjcWindowOpen;
+	PjcWindowOpen = Content;
 	PjcWidgets::ShowModal(Shown);
+	PjcWindowOpen = Before;
 	return Content->Clicked;
+}
+
+void SPjcRowList::Construct(const FArguments& InArgs) {
+	bool bDetails = false;
+	for (const auto& Row : InArgs._Rows) {
+		Rows.Add(MakeShared<FPjcWindowRow>(Row));
+		bDetails |= !Row.Detail.IsEmpty();
+	}
+	RowHeight = bDetails ? 42.0f : 26.0f;
+	const float Height = FMath::Clamp(Rows.Num(), 1, InArgs._NumVisible) * RowHeight + 2.0f;
+	// clang-format off
+	ChildSlot
+	[
+		SNew(SBox).MinDesiredHeight(Height).MaxDesiredHeight(Height)
+		[
+			SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder"))).Padding(1.0f)
+			[
+				SNew(SListView<FRowPtr>)
+				.ListItemsSource(&Rows)
+				.SelectionMode(ESelectionMode::None)
+				.OnGenerateRow(this, &SPjcRowList::MakeRow)
+			]
+		]
+	];
+	// clang-format on
+}
+
+TSharedRef<ITableRow> SPjcRowList::MakeRow(FRowPtr Row, const TSharedRef<STableViewBase>& Owner) const {
+	const TSharedRef<SVerticalBox> Lines = SNew(SVerticalBox);
+	// clang-format off
+	Lines->AddSlot().AutoHeight()
+	[
+		SNew(SPjcFitText).Text(Row->Name)
+	];
+	if (!Row->Detail.IsEmpty()) {
+		Lines->AddSlot().AutoHeight().Padding(FMargin {0.0f, 2.0f, 0.0f, 0.0f})
+		[
+			SNew(SPjcFitText).Text(Row->Detail).Font(FCoreStyle::GetDefaultFontStyle("Regular", 8)).ColorAndOpacity(PjcWindowColor(Row->DetailColor))
+		];
+	}
+	TSharedRef<SWidget> Right = SNew(STextBlock).Text(FText::FromString(Row->Side)).ColorAndOpacity(FSlateColor::UseSubduedForeground());
+	if (Row->OnButton) {
+		const TFunction<void()> OnButton = Row->OnButton;
+		Right = SNew(SButton)
+#if ENGINE_MAJOR_VERSION < 5
+			.ButtonStyle(&PjcShim::GetButtonStyle427(false))
+			.ForegroundColor(FSlateColor::UseForeground())
+#endif
+			.ContentPadding(FMargin {10.0f, 2.0f})
+			.Cursor(EMouseCursor::Hand)
+			.OnClicked_Lambda([OnButton]() {
+				OnButton();
+				return FReply::Handled();
+			})
+			[
+				SNew(STextBlock).Text(FText::FromString(Row->Button))
+			];
+	}
+	return SNew(STableRow<FRowPtr>, Owner)
+		.Style(&FPjcStyles::Get().GetWidgetStyle<FTableRowStyle>("ProjectCleaner.TableRow"))
+		[
+			SNew(SBox).HeightOverride(RowHeight).ToolTip(PjcWidgets::MakeToolTip(Row->Name, Row->Detail, Row->ToolTip))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(FMargin {10.0f, 0.0f})
+				[
+					Lines
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 12.0f, 0.0f})
+				[
+					Right
+				]
+			]
+		];
+	// clang-format on
+}
+
+TArray<FAssetData> SPjcAssetList::FindAssets(const TArray<FName>& Packages) {
+	TArray<FAssetData> Assets;
+	for (const FName Package : Packages) {
+		TArray<FAssetData> InPackage;
+		UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPackageName(Package, InPackage, true);
+		if (InPackage.Num() > 0) Assets.Add(InPackage[0]);
+	}
+	return Assets;
 }
 
 void SPjcAssetList::Construct(const FArguments& InArgs) {

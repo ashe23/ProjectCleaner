@@ -68,31 +68,13 @@ struct FPjcTable
 	// as high as NumVisible rows also with fewer rows (lists side by side)
 	bool bFixedHeight = false;
 	bool bHeader = true;
-	// e.g. 3 assets and 9.60 MiB; over the rows in place of the header when bTotalOnTop
+	// e.g. 3 assets and 9.60 MiB
 	FString Total;
 	FString TotalValue;
-	bool bTotalOnTop = false;
 
 	bool IsSet() const {
 		return Columns.Num() > 0;
 	}
-
-	// Assets with their class icon: Name, Class, Folder, Size. Sizes: one for each asset, the size on disk when empty.
-	// HeldBy: one for each asset, adds that column
-	static FPjcTable MakeAssets(
-		const TArray<FAssetData>& Assets,
-		const TArray<int64>& Sizes = TArray<int64> {},
-		const TArray<FString>& HeldBy = TArray<FString> {},
-		const bool bFolder = true
-	);
-
-	// The same for packages, by their assets in Asset Registry
-	static FPjcTable MakePackages(
-		const TArray<FName>& Packages,
-		const TArray<int64>& Sizes = TArray<int64> {},
-		const TArray<FString>& HeldBy = TArray<FString> {},
-		const bool bFolder = true
-	);
 
 	// Files on disk (full paths): Name, Type, Folder in the project, Size
 	static FPjcTable MakeFiles(const TArray<FString>& Files);
