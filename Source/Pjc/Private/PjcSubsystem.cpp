@@ -3160,6 +3160,8 @@ bool UPjcSubsystem::DeleteAssets(
 
 	constexpr int32 BucketSize = PjcConstants::BucketSize;
 	const TArray<FAssetData> AssetsToDelete = AssetsUnused;
+	// the caller shows the progress: the engine opens no progress window while one counts as open
+	const TGuardValue<bool> EngineWindows {GIsSlowTask, GIsSlowTask || Progress != nullptr};
 	TSet<FName> PackagesUnused;
 	for (const auto& Asset : AssetsUnused) {
 		PackagesUnused.Add(Asset.PackageName);
@@ -3211,13 +3213,30 @@ bool UPjcSubsystem::DeleteAssets(
 	bool bLoadCanceled = false;
 
 	while (AssetsUnused.Num() > 0) {
-		BucketFill(AssetsUnused, Bucket, BucketSize, PackagesUnused);
+		const int32 NumTriedBefore = NumAssetsTotal - AssetsUnused.Num();
+		BucketFill(AssetsUnused, Bucket, BucketSize);
 
 		if (Bucket.Num() == 0) {
 			break;
 		}
 
-		if (!BucketPrepare(Bucket, LoadedAssets, bLoadCanceled)) {
+		TFunction<bool(int32, const FString&)> OnLoad;
+		if (Progress && Progress->OnLoad) {
+			OnLoad = [Progress, NumTriedBefore, NumAssetsTotal](const int32 NumLoaded, const FString& Current) {
+				Progress->OnLoad(NumTriedBefore + NumLoaded, NumAssetsTotal, Current);
+				return !Progress->bStopRequested;
+			};
+		}
+		const bool bPrepared = BucketPrepare(Bucket, LoadedAssets, bLoadCanceled, OnLoad);
+		if (bLoadCanceled && Progress && Progress->bStopRequested) {
+			// a stop, no error: nothing of this batch was deleted
+			bLoadCanceled = false;
+			Progress->bStopped = true;
+			Bucket.Reset();
+			LoadedAssets.Reset();
+			break;
+		}
+		if (!bPrepared) {
 			bErrors = true;
 			if (bLoadCanceled) {
 				UE_LOG(LogProjectCleaner, Warning, TEXT("Loading was canceled. The other assets are not deleted."));
@@ -3229,6 +3248,8 @@ bool UPjcSubsystem::DeleteAssets(
 		AssetsTried.Append(Bucket);
 
 		if (LoadedAssets.Num() > 0) NumAssetsDeleted += BucketDelete(LoadedAssets);
+		// the ones folder labels list go with their batch, so their memory is free before the next one loads
+		NumAssetsDeleted += DeleteAssetsReferencedByFolderLabels(Bucket);
 		const FString DeletedText = PjcFormat::Count(NumAssetsDeleted);
 		const FString ProgressMsg = FString::Printf(TEXT("Deleted %s of %s"), *DeletedText, *PjcFormat::Plural(NumAssetsTotal, TEXT("asset")));
 		const int32 ProgressWork = FMath::Min(Bucket.Num(), NumAssetsTotal - NumProgress);
@@ -5407,25 +5428,27 @@ FPropertyEditorModule& UPjcSubsystem::GetModulePropertyEditor() {
 	return FModuleManager::LoadModuleChecked<FPropertyEditorModule>(PjcConstants::ModulePropertyEditor);
 }
 
-void UPjcSubsystem::BucketFill(
-	TArray<FAssetData>& AssetsUnused,
-	TArray<FAssetData>& Bucket,
-	const int32 BucketSize,
-	const TSet<FName>& PackagesUnused
-) {
-	// Searching Root assets (assets without referencers)
+void UPjcSubsystem::BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize) {
+	// only a referencer that is still on the list matters here. Others (a folder label, a kept asset) never go
+	TSet<FName> Waiting;
+	for (const auto& Asset : AssetsUnused) {
+		Waiting.Add(Asset.PackageName);
+	}
+
+	// Searching Root assets (assets without such referencers)
 	int32 Index = 0;
 	TArray<FName> Refs;
 	while (Bucket.Num() < BucketSize && AssetsUnused.IsValidIndex(Index)) {
 		const FAssetData CurrentAsset = AssetsUnused[Index];
 		GetModuleAssetRegistry().Get().GetReferencers(CurrentAsset.PackageName, Refs);
 		PjcShim::RemoveAllSwapArray(Refs, [&](const FName& Ref) {
-			return !PathIsInsideProject(Ref.ToString()) || Ref.IsEqual(CurrentAsset.PackageName);
+			return !Waiting.Contains(Ref) || Ref.IsEqual(CurrentAsset.PackageName);
 		});
 		Refs.Shrink();
 
 		if (Refs.Num() == 0) {
 			Bucket.AddUnique(CurrentAsset);
+			Waiting.Remove(CurrentAsset.PackageName);
 			AssetsUnused.RemoveAt(Index);
 		}
 		else {
@@ -5460,11 +5483,11 @@ void UPjcSubsystem::BucketFill(
 		Refs.Shrink();
 
 		for (const auto& Ref : Refs) {
-			// only unused referencers go with it, a used one (e.g. folder label) must never be deleted
-			if (!PackagesUnused.Contains(Ref)) continue;
-
-			// and only those not tried yet: one a batch before could not delete is held in memory, trying it again in
+			// only unused referencers go with it, a used one (e.g. folder label) must never be deleted. And only those
+			// not tried yet: one a batch before could not delete is held in memory, trying it again in
 			// every later batch only costs time (and counted it twice)
+			if (!Waiting.Contains(Ref)) continue;
+
 			const FString ObjectPath = Ref.ToString() + TEXT(".") + FPaths::GetBaseFilename(*Ref.ToString());
 			const FAssetData AssetData = PjcShim::GetAssetByObjectPath(ObjectPath);
 			if (AssetData.IsValid() && AssetsUnused.Contains(AssetData)) {
@@ -5542,14 +5565,15 @@ int32 UPjcSubsystem::DeleteAssetsReferencedByFolderLabels(const TArray<FAssetDat
 	PjcShim::ReleaseEditorHelpers(LoadedAssets);
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
+	// editor systems drop their references first, same as engine delete: the blueprint menu holds every loaded blueprint
+	FEditorDelegates::OnAssetsPreDelete.Broadcast(LoadedAssets);
+
 	// same for references in memory: something live outside this set uses the asset, keep it
 	RemoveAssetsHeldOutside(LoadedAssets);
 
 	if (LoadedAssets.Num() == 0) return 0;
 
-	// nothing outside the set references them: no reference replacing (force delete edits referencers, can crash).
-	// Editor systems drop their references first, same as engine delete
-	FEditorDelegates::OnAssetsPreDelete.Broadcast(LoadedAssets);
+	// nothing outside the set references them: no reference replacing (force delete edits referencers, can crash)
 	const int32 NumDeleted = ObjectTools::DeleteObjectsUnchecked(LoadedAssets);
 
 	UE_LOG(LogProjectCleaner, Display, TEXT("Deleted %d asset(s) referenced only by %d folder label(s)"), NumDeleted, Labels.Num());
@@ -5632,6 +5656,7 @@ int32 UPjcSubsystem::DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Asset
 	PjcShim::ReleaseEditorHelpers(LoadedAssets);
 	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
 
+	FEditorDelegates::OnAssetsPreDelete.Broadcast(LoadedAssets);
 	RemoveAssetsHeldOutside(LoadedAssets);
 	if (LoadedAssets.Num() == 0) return 0;
 
@@ -5765,7 +5790,12 @@ bool UPjcSubsystem::FolderLabelIsPackaged(const UPrimaryAssetLabel& Label) {
 	return PjcShim::IsCookRuleAlways(LabelRule != EPrimaryAssetCookRule::Unknown ? LabelRule : TypeRule);
 }
 
-bool UPjcSubsystem::BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObject*>& LoadedAssets, bool& bOutCanceled) {
+bool UPjcSubsystem::BucketPrepare(
+	const TArray<FAssetData>& Bucket,
+	TArray<UObject*>& LoadedAssets,
+	bool& bOutCanceled,
+	const TFunction<bool(int32 NumLoaded, const FString& Current)>& OnLoad
+) {
 	bOutCanceled = false;
 	TArray<FString> ObjectPaths;
 	ObjectPaths.Reserve(Bucket.Num());
@@ -5787,7 +5817,23 @@ bool UPjcSubsystem::BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObje
 	if (ObjectPaths.Num() == 0) return true;
 
 	// unused redirector must delete itself, following it would load (and delete) its target
-	const bool bLoaded = PjcShim::LoadAssetsIfNeeded(ObjectPaths, LoadedAssets, false, false, &bOutCanceled);
+	bool bLoaded = true;
+	if (OnLoad) {
+		// a few at a time, so the window follows
+		constexpr int32 NumAtOnce = 5;
+		for (int32 Start = 0; Start < ObjectPaths.Num(); Start += NumAtOnce) {
+			const int32 Num = FMath::Min(NumAtOnce, ObjectPaths.Num() - Start);
+			const TArray<FString> Part {ObjectPaths.GetData() + Start, Num};
+			TArray<UObject*> LoadedPart;
+			bLoaded &= PjcShim::LoadAssetsIfNeeded(Part, LoadedPart, false, false, &bOutCanceled);
+			LoadedAssets.Append(LoadedPart);
+			if (!OnLoad(Start + Num, FPackageName::ObjectPathToObjectName(Part.Last()))) bOutCanceled = true;
+			if (bOutCanceled) return false;
+		}
+	}
+	else {
+		bLoaded = PjcShim::LoadAssetsIfNeeded(ObjectPaths, LoadedAssets, false, false, &bOutCanceled);
+	}
 
 	// async compilation started by loading (meshes, textures, animations, Niagara) holds assets, engine refuses to delete them
 	PjcShim::FinishAssetCompilation();

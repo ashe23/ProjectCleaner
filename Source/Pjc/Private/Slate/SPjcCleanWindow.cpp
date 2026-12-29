@@ -446,7 +446,7 @@ FPjcWindowView SPjcCleanWindow::MakeRun() {
 	View.Parts.Add({Line});
 	View.Parts.Add({StepList});
 	View.FooterText = TEXT("If you stop, deleted assets stay deleted");
-	const TCHAR* Tip = TEXT("Stops after the current batch");
+	const TCHAR* Tip = TEXT("Stops after the current group of assets");
 	PjcCleanButton(
 		View,
 		TEXT("Stop"),
@@ -530,6 +530,10 @@ void SPjcCleanWindow::Run() {
 		else {
 			SetStep(1, FString::Printf(TEXT("%s of %s \u00B7 %s"), *PjcFormat::Count(NumTried), *PjcFormat::Count(NumTotal), *Current));
 		}
+		ProgressPtr->bStopRequested = bStopRequested;
+	};
+	Progress.OnLoad = [this, ProgressPtr](const int32 NumLoaded, const int32 NumTotal, const FString& Current) {
+		SetStep(1, FString::Printf(TEXT("Loading %s of %s \u00B7 %s"), *PjcFormat::Count(NumLoaded), *PjcFormat::Count(NumTotal), *Current));
 		ProgressPtr->bStopRequested = bStopRequested;
 	};
 	TArray<FString> RedirectorsBefore;

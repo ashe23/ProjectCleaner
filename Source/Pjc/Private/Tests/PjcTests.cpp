@@ -1547,7 +1547,33 @@ bool FPjcTestUnusedDelete::RunTest(const FString& Parameters) {
 	Progress.OnBatch = [&NumBatches](const int32 NumTried, const int32 NumTotal, const FString& Current) {
 		++NumBatches;
 	};
+	// a stop while a group loads deletes nothing, and is no error
+	FPjcDeleteProgress StopProgress;
+	StopProgress.OnLoad = [&StopProgress](const int32 NumLoaded, const int32 NumTotal, const FString& Current) {
+		StopProgress.bStopRequested = true;
+	};
+	TestTrue(TEXT("a stop is no error"), UPjcSubsystem::DeleteAssets(ToDelete, false, false, &StopProgress));
+	TestTrue(TEXT("stopped before the first group"), StopProgress.bStopped && StopProgress.NumTried == 0);
+	TestTrue(TEXT("nothing deleted by it"), FPackageName::DoesPackageExist(Leaf.ToString()) && FPackageName::DoesPackageExist(LeafRoot.ToString()));
+
+	// the window shows the loading, the engine opens no window
+	int32 NumLoadedMax = 0;
+	int32 NumEngineWindows = 0;
+	Progress.OnLoad = [&NumLoadedMax](const int32 NumLoaded, const int32 NumTotal, const FString& Current) {
+		NumLoadedMax = FMath::Max(NumLoadedMax, NumLoaded);
+	};
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 4
+	const FDelegateHandle WindowHandle = GWarn->OnStartSlowTask().AddLambda([&NumEngineWindows](const FText&) {
+		++NumEngineWindows;
+	});
+#endif
 	TestTrue(TEXT("deleted"), UPjcSubsystem::DeleteAssets(ToDelete, false, false, &Progress));
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 4
+	GWarn->OnStartSlowTask().Remove(WindowHandle);
+#endif
+	TestEqual(TEXT("loading told"), NumLoadedMax, ToDelete.Num());
+	TestEqual(TEXT("no progress windows of the engine"), NumEngineWindows, 0);
+	TestFalse(TEXT("the engine can open its windows again"), GIsSlowTask);
 	TestTrue(TEXT("progress told"), NumBatches > 0 && Progress.NumTried == 2 && !Progress.bStopped);
 	TestFalse(TEXT("leaf gone"), FPackageName::DoesPackageExist(Leaf.ToString()));
 	TestFalse(TEXT("root gone"), FPackageName::DoesPackageExist(LeafRoot.ToString()));

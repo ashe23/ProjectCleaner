@@ -21,12 +21,15 @@ class UPrimaryAssetLabel;
  * While alive, expensive asset queries (all, used, unused, indirect, excluded, externally referenced) are computed
  * once and reused. Use it around a batch of read only queries, never across deleting or creating assets.
  */
-// Progress of DeleteAssets for a window that shows it: told after every batch; a stop request ends the delete after
-// the batch that runs, what is deleted stays deleted
+// Progress of DeleteAssets for a window that shows it: told while a batch loads and after it. A stop request ends the
+// delete before the batch that loads, or after the one that is deleted; what is deleted stays deleted. The engine opens
+// no progress windows of its own then
 struct FPjcDeleteProgress
 {
 	// assets tried so far (deleted or kept), of all, and the last one
 	TFunction<void(int32 NumTried, int32 NumTotal, const FString& Current)> OnBatch;
+	// assets loaded so far, of all, and the last one
+	TFunction<void(int32 NumLoaded, int32 NumTotal, const FString& Current)> OnLoad;
 
 	bool bStopRequested = false;
 
@@ -617,7 +620,7 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static FString GetCaseMismatch(const FName Package);
 	// Asset registry ready, asset editors closed, unsaved assets saved
 	static bool PrepareDelete();
-	static void BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize, const TSet<FName>& PackagesUnused);
+	static void BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize);
 	static int32 DeleteAssetsReferencedByFolderLabels(const TArray<FAssetData>& Assets);
 	static int32 DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Assets);
 	// OutHolders: by object path, class and path of what holds it
@@ -637,7 +640,12 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static bool GetExclusion(const FAssetData& Asset, FPjcExclusion& OutExclusion);
 	static FString GetEngineReferencedDetail(const FAssetData& Asset);
 	// Loads the assets of a batch. False when some did not load, or the user stopped it
-	static bool BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObject*>& LoadedAssets, bool& bOutCanceled);
+	static bool BucketPrepare(
+		const TArray<FAssetData>& Bucket,
+		TArray<UObject*>& LoadedAssets,
+		bool& bOutCanceled,
+		const TFunction<bool(int32 NumLoaded, const FString& Current)>& OnLoad
+	);
 	// Takes out the assets that something outside the list references on disk: the engine deletes none of a list then
 	static void RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets);
 	static int32 BucketDelete(const TArray<UObject*>& LoadedAssets);

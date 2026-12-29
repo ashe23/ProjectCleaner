@@ -31,7 +31,8 @@ namespace PjcConstants
 	static int32 WidgetIndexWorking = 1;
 
 	// misc
-	static constexpr int32 BucketSize = 500;
+	// assets loaded at the same time for a delete: a group is deleted and freed before the next one loads
+	static constexpr int32 BucketSize = 100;
 	static const FName EmptyTagName {TEXT("PjcEmptyTag")};
 	static const TSet<FString> AssetFileExtensions {TEXT("umap"), TEXT("uasset")};
 	// files of the engine in a content folder: assets, their data files, collections
