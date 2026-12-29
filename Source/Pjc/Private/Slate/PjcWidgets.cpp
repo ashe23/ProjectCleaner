@@ -521,6 +521,7 @@ namespace PjcWidgets
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
 			.ContentPadding(FMargin {0.0f})
+			.Cursor(EMouseCursor::Hand)
 			.ToolTip(MakeToolTip(Label, ToolTip, More))
 			.OnClicked_Lambda([OnClick]() {
 				OnClick();

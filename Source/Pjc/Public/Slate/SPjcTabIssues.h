@@ -11,6 +11,7 @@
 class FMenuBuilder;
 struct FPjcRedirectorFixResult;
 class FTabManager;
+class SPjcFilterPills;
 class SBox;
 class SHorizontalBox;
 class SSearchBox;
@@ -206,8 +207,7 @@ class SPjcTabIssues final : public SCompoundWidget
 	TSet<FString> Filters;
 	// Every filter the category offers: all picked is all
 	TSet<FString> FilterKeys;
-	TSharedPtr<SVerticalBox> FilterBox;
-	bool bHasFilters = false;
+	TSharedPtr<SPjcFilterPills> FilterPills;
 	// Sorted by this column (index), none: as found
 	int32 SortColumn = INDEX_NONE;
 	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;

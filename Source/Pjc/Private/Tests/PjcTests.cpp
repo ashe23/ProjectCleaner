@@ -27,6 +27,8 @@
 #include "GenericPlatform/GenericWindowDefinition.h"
 #include "Widgets/SWindow.h"
 #include "Slate/PjcActions.h"
+#include "Slate/SPjcClassBar.h"
+#include "Slate/SPjcFilterPills.h"
 #include "Slate/SPjcTabIssues.h"
 #include "Slate/SPjcTabUnused.h"
 #include "Slate/SPjcTabInspector.h"
@@ -2313,6 +2315,66 @@ bool FPjcTestUiTabs::RunTest(const FString& Parameters) {
 	TabInspector->Inspect(Outside);
 	TestEqual(TEXT("inspector shows a package outside the scan"), TabInspector->GetFocus(), Outside);
 
+	return true;
+}
+
+// Asset filters: by name, classes with one name in one row, the search only hides rows
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestUiFilters, "ProjectCleaner.UI.Filters", PJC_TEST_FLAGS)
+
+bool FPjcTestUiFilters::RunTest(const FString& Parameters) {
+	if (!FSlateApplication::IsInitialized()) {
+		AddInfo(TEXT("Skipped, needs the editor UI"));
+		return true;
+	}
+	const FName Mesh {TEXT("StaticMesh")};
+	const FName DataA {TEXT("DataA")};
+	const FName DataB {TEXT("DataB")};
+	const TSharedRef<SPjcClassBar> Bar = SNew(SPjcClassBar);
+	const auto SetItems = [&Bar](const TArray<TPair<FName, FString>>& Classes) {
+		TArray<FPjcClassBarItem> Items;
+		for (const auto& Class : Classes) {
+			FPjcClassBarItem& Item = Items.AddDefaulted_GetRef();
+			Item.ClassName = Class.Key;
+			Item.Label = Class.Value;
+			Item.Num = 2;
+		}
+		Bar->SetItems(Items);
+	};
+	const TPair<FName, FString> ItemMesh {Mesh, TEXT("Static Mesh")};
+	const TPair<FName, FString> ItemA {DataA, TEXT("Data Asset")};
+	const TPair<FName, FString> ItemB {DataB, TEXT("Data Asset")};
+	SetItems({ItemMesh, ItemA, ItemB});
+	const TArray<SPjcClassBar::FRow> Rows = Bar->GetRows();
+	if (!TestEqual(TEXT("one row for one name"), Rows.Num(), 2)) return false;
+	TestEqual(TEXT("sorted by name"), Rows[0].Label, FString {TEXT("Data Asset")});
+	TestEqual(TEXT("counts added up"), Rows[0].Num, 4);
+	TestEqual(TEXT("keeps the classes"), Rows[0].ClassNames.Num(), 2);
+	TestTrue(TEXT("all listed at first"), Bar->IsShown(Mesh) && Bar->IsShown(DataA) && Bar->IsShown(DataB));
+
+	Bar->Toggle(TEXT("Data Asset"));
+	TestTrue(TEXT("both classes of the row"), Bar->IsShown(DataA) && Bar->IsShown(DataB) && !Bar->IsShown(Mesh));
+	Bar->SetSearch(TEXT(" mesh "));
+	TestEqual(TEXT("search hides rows"), Bar->GetRows().Num(), 1);
+	TestTrue(TEXT("search keeps the filter"), Bar->IsShown(DataA) && !Bar->IsShown(Mesh));
+	Bar->SetSearch(TEXT("nothing has this name"));
+	TestEqual(TEXT("no class found"), Bar->GetRows().Num(), 0);
+	Bar->SetSearch(FString {});
+	SetItems({ItemMesh});
+	TestTrue(TEXT("a pick that is gone is dropped"), Bar->IsShown(Mesh));
+	Bar->Toggle(FString {});
+	TestFalse(TEXT("All classes turns them off"), Bar->IsShown(Mesh));
+	Bar->Toggle(FString {});
+	TestTrue(TEXT("All classes turns them on"), Bar->IsShown(Mesh));
+
+	TSet<int32> Picked;
+	const TSet<int32> Keys {1, 2};
+	SPjcFilterPills::Toggle(Picked, 1, Keys);
+	TestTrue(TEXT("picked"), Picked.Num() == 1 && Picked.Contains(1));
+	SPjcFilterPills::Toggle(Picked, 2, Keys);
+	TestEqual(TEXT("every value is All"), Picked.Num(), 0);
+	SPjcFilterPills::Toggle(Picked, 1, Keys);
+	SPjcFilterPills::Toggle(Picked, 1, Keys);
+	TestEqual(TEXT("taken off"), Picked.Num(), 0);
 	return true;
 }
 

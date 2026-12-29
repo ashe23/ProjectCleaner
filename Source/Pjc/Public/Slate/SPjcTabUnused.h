@@ -17,6 +17,7 @@ class SBox;
 class SHorizontalBox;
 class SVerticalBox;
 class SPjcClassBar;
+class SPjcFilterPills;
 struct FSlateBrush;
 
 // Asset in the list of the Assets tool
@@ -217,9 +218,8 @@ class SPjcTabUnused final : public SCompoundWidget
 	TArray<FAssetRowPtr> FolderRows;
 	TArray<FAssetRowPtr> ListRows;
 	TSharedPtr<SListView<FAssetRowPtr>> ListView;
-	// Filters under the class bar, one above the other: what keeps the assets in the list (Used), Delete failed (Unused)
-	TSharedPtr<SVerticalBox> PillsBox;
-	bool bHasPills = false;
+	// What keeps the assets in the list (Used)
+	TSharedPtr<SPjcFilterPills> Pills;
 	TSharedPtr<SPjcClassBar> ClassBar;
 	// Count and size of the listed assets, for the line above the list
 	FString ListSummary;

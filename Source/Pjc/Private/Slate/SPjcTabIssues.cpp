@@ -8,6 +8,7 @@
 #include "Slate/PjcTabs.h"
 #include "Slate/PjcWidgets.h"
 #include "Slate/SPjcDialog.h"
+#include "Slate/SPjcFilterPills.h"
 #include "Slate/SPjcFixWindow.h"
 #include "Slate/SPjcScanBar.h"
 #include "Slate/SPjcToolFrame.h"
@@ -350,7 +351,7 @@ namespace
 void SPjcTabIssues::Construct(const FArguments& InArgs) {
 	TabManager = InArgs._TabManager;
 	ScanFinishedHandle = UPjcSubsystem::OnScanFinished().AddSP(this, &SPjcTabIssues::OnScanFinished);
-	SAssignNew(FilterBox, SVerticalBox);
+	SAssignNew(FilterPills, SPjcFilterPills);
 
 	// clang-format off
 	ChildSlot
@@ -372,7 +373,7 @@ void SPjcTabIssues::Construct(const FArguments& InArgs) {
 						+ SScrollBox::Slot().Padding(FMargin {0.0f, 6.0f, 0.0f, 0.0f})
 						[
 							SNew(SVerticalBox)
-							.Visibility_Lambda([this]() { return bHasFilters ? EVisibility::Visible : EVisibility::Collapsed; })
+							.Visibility_Lambda([this]() { return FilterPills->IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 							+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 8.0f})
 							[
 								SNew(SBox).HeightOverride(1.0f)
@@ -382,7 +383,7 @@ void SPjcTabIssues::Construct(const FArguments& InArgs) {
 							]
 							+ SVerticalBox::Slot().AutoHeight()
 							[
-								FilterBox.ToSharedRef()
+								FilterPills.ToSharedRef()
 							]
 						]
 					]
@@ -1859,43 +1860,35 @@ bool SPjcTabIssues::SaveFirst(const TArray<FName>& Packages) {
 }
 
 void SPjcTabIssues::RebuildFilters() {
-	if (!FilterBox.IsValid()) return;
+	if (!FilterPills.IsValid()) return;
 
-	FilterBox->ClearChildren();
+	FilterPills->Clear();
 	FilterKeys.Reset();
-	bHasFilters = false;
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
-	const auto AddHeading = [this](const TCHAR* Text, const TCHAR* ToolTip) {
-		// clang-format off
-		FilterBox->AddSlot().AutoHeight().Padding(FMargin {10.0f, 2.0f, 10.0f, 5.0f})
-		[
-			PjcWidgets::MakeFilterHeading(FText::FromString(Text), FText::FromString(ToolTip))
-		];
-		// clang-format on
-	};
 	// a filter: All (empty key) or one value; picked ones in their color, the others grey while one is picked
 	const auto AddPill = [this](const FString& Key, const FString& Label, const FString& ToolTip, const FLinearColor& Color, const int32 Num) {
 		if (!Key.IsEmpty()) {
 			FilterKeys.Add(Key);
 		}
-		const auto IsOn = [this, Key]() {
-			return Key.IsEmpty() ? Filters.Num() == 0 : Filters.Contains(Key);
+		FPjcFilterPill Pill;
+		Pill.Label = Label;
+		Pill.ToolTip = ToolTip;
+		Pill.More = Key.IsEmpty() ? TEXT("Click to show every item") : TEXT("Click to show them. Click more to add them");
+		Pill.Color = Color;
+		Pill.Num = Num;
+		Pill.bAll = Key.IsEmpty();
+		Pill.IsOn = [this, Key]() {
+			return Key.IsEmpty() ? Filters.Num() == 0 && !bMarked : Filters.Contains(Key);
 		};
-		const auto IsGrey = [this, Key, IsOn]() {
-			return !Key.IsEmpty() && !IsOn() && Filters.Num() > 0;
+		Pill.OnClick = [this, Key]() {
+			OnFilterClicked(Key);
 		};
-		const FString More = Key.IsEmpty() ? TEXT("Click to show every item") : TEXT("Click to show them. Click more to add them");
-		// clang-format off
-		FilterBox->AddSlot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 4.0f})
-		[
-			PjcWidgets::MakeFilterPill(Label, ToolTip, More, Color, Num, !Key.IsEmpty(), IsOn, IsGrey, [this, Key]() { OnFilterClicked(Key); })
-		];
-		// clang-format on
+		FilterPills->AddPill(Pill);
 	};
 	const FLinearColor Accent = PjcWidgets::GetColor("ProjectCleaner.Color.Accent");
 
 	if (Category == EPjcIssueCategory::Failed && FailedCauses.Num() > 0) {
-		AddHeading(TEXT("CAUSE FILTERS"), TEXT("Filters by reason the delete failed"));
+		FilterPills->AddHeading(TEXT("CAUSE FILTERS"), TEXT("Filters by reason the delete failed"));
 		AddPill(FString {}, TEXT("All"), TEXT("All assets that could not be deleted"), Accent, GetCount(EPjcIssueCategory::Failed));
 		struct FCausePill
 		{
@@ -1916,12 +1909,11 @@ void SPjcTabIssues::RebuildFilters() {
 		for (const FCausePill& Pill : Causes) {
 			AddPill(PjcIssueKey(Pill.Cause), Pill.Name, Pill.ToolTip, PjcWidgets::GetColor(Pill.Color), FailedCauses[Pill.Cause]);
 		}
-		bHasFilters = true;
 	}
 
 	const int32 NumMarked = Result.MarkedUnusedRoots.Num();
 	if (Category == EPjcIssueCategory::Review && (NumReview > 0 || NumMarked > 0)) {
-		AddHeading(TEXT("REASON FILTERS"), TEXT("Filters by reason for review"));
+		FilterPills->AddHeading(TEXT("REASON FILTERS"), TEXT("Filters by reason for review"));
 		AddPill(FString {}, TEXT("All"), TEXT("Every asset to review"), Accent, NumReview);
 		TArray<EPjcUsageReason> Reasons;
 		ReviewReasons.GenerateKeyArray(Reasons);
@@ -1935,33 +1927,30 @@ void SPjcTabIssues::RebuildFilters() {
 		}
 		if (NumMarked > 0) {
 			// decided ones apart from the ones to decide, as the Loaded filter of the Inspector
+			FilterPills->AddLine();
+			FPjcFilterPill Pill;
+			Pill.Label = TEXT("Marked unused");
 			// clang-format off
-			FilterBox->AddSlot().AutoHeight().Padding(FMargin {8.0f, 2.0f, 8.0f, 6.0f})
-			[
-				SNew(SBox).HeightOverride(1.0f)
-				[
-					SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Line"))
-				]
-			];
-			FilterBox->AddSlot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 4.0f})
-			[
-				PjcWidgets::MakeFilterPill(TEXT("Marked unused"),
-					TEXT("Assets you marked unused. Clean project deletes them and the assets that only they use. Saved to Config/DefaultEditor.ini for the team."),
-					TEXT("Click to list them and remove marks"), PjcWidgets::GetColor("ProjectCleaner.Color.Red"), NumMarked, true,
-					[this]() { return bMarked; }, [this]() { return !bMarked && Filters.Num() > 0; },
-					[this]() {
-						bMarked = true;
-						Filters.Reset();
-						RebuildRows();
-						RebuildList();
-					})
-			];
+			Pill.ToolTip = TEXT("Assets you marked unused. Clean project deletes them and the assets that only they use. ")
+				TEXT("Saved to Config/DefaultEditor.ini for the team.");
 			// clang-format on
+			Pill.More = TEXT("Click to list them and remove marks");
+			Pill.Color = PjcWidgets::GetColor("ProjectCleaner.Color.Red");
+			Pill.Num = NumMarked;
+			Pill.IsOn = [this]() {
+				return bMarked;
+			};
+			Pill.OnClick = [this]() {
+				bMarked = true;
+				Filters.Reset();
+				RebuildRows();
+				RebuildList();
+			};
+			FilterPills->AddPill(Pill);
 		}
-		bHasFilters = true;
 	}
 	else if (Category == EPjcIssueCategory::Redirectors && Redirectors.Num() > 0) {
-		AddHeading(TEXT("STATUS FILTERS"), TEXT("What each redirector needs"));
+		FilterPills->AddHeading(TEXT("STATUS FILTERS"), TEXT("What each redirector needs"));
 		AddPill(FString {}, TEXT("All"), TEXT("Every redirector"), Accent, Redirectors.Num());
 		const TPair<EPjcRedirectorState, FName> States[] = {
 		  TPair<EPjcRedirectorState, FName> {		 EPjcRedirectorState::InUse,		 FName {TEXT("ProjectCleaner.Color.Yellow")}},
@@ -1982,28 +1971,28 @@ void SPjcTabIssues::RebuildFilters() {
 			const FString Name = PjcIssues::GetStateName(State.Key);
 			AddPill(PjcIssueKey(State.Key), Name, PjcIssues::GetStateDescription(State.Key), PjcWidgets::GetColor(State.Value), Num);
 		}
-		bHasFilters = true;
 	}
 	else if (Category == EPjcIssueCategory::External || (Category == EPjcIssueCategory::Corrupted && Result.FilesCorruptedKept.Num() > 0)) {
 		// to review or kept: two lists with their own actions
-		AddHeading(TEXT("STATUS FILTERS"), TEXT("Files you can delete, or files the plugin never deletes"));
+		FilterPills->AddHeading(TEXT("STATUS FILTERS"), TEXT("Files you can delete, or files the plugin never deletes"));
 		const auto AddMode = [this](const bool bKeptMode, const TCHAR* Label, const TCHAR* ToolTip, const FName Color, const int32 Num) {
-			const auto IsOn = [this, bKeptMode]() {
+			FPjcFilterPill Pill;
+			Pill.Label = Label;
+			Pill.ToolTip = ToolTip;
+			Pill.Color = PjcWidgets::GetColor(Color);
+			Pill.Num = Num;
+			Pill.IsOn = [this, bKeptMode]() {
 				return bKept == bKeptMode;
 			};
-			// clang-format off
-			FilterBox->AddSlot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 4.0f})
-			[
-				PjcWidgets::MakeFilterPill(Label, ToolTip, FString {}, PjcWidgets::GetColor(Color), Num, true, IsOn, []() { return false; },
-					[this, bKeptMode]() { ShowCategory(Category, bKeptMode); })
-			];
-			// clang-format on
+			Pill.OnClick = [this, bKeptMode]() {
+				ShowCategory(Category, bKeptMode);
+			};
+			FilterPills->AddPill(Pill);
 		};
 		if (Category == EPjcIssueCategory::Corrupted) {
 			const TCHAR* KeptTip = TEXT("Not broken: Git LFS did not download them, a newer Unreal version saved them, or another program uses them");
 			AddMode(false, TEXT("Broken"), TEXT("The engine cannot read them"), TEXT("ProjectCleaner.Color.Red"), Result.FilesCorrupted.Num());
 			AddMode(true, TEXT("Kept"), KeptTip, TEXT("ProjectCleaner.Color.Ok"), Result.FilesCorruptedKept.Num());
-			bHasFilters = true;
 			return;
 		}
 		AddMode(
@@ -2028,18 +2017,12 @@ void SPjcTabIssues::RebuildFilters() {
 			ByReason.ValueSort([](const int32 A, const int32 B) {
 				return A > B;
 			});
-			// clang-format off
-			FilterBox->AddSlot().AutoHeight().Padding(FMargin {10.0f, 6.0f, 10.0f, 5.0f})
-			[
-				PjcWidgets::MakeFilterHeading(FText::FromString(TEXT("KEPT BY")), FText::FromString(TEXT("Filters by reason the files are kept")))
-			];
-			// clang-format on
+			FilterPills->AddHeading(TEXT("KEPT BY"), TEXT("Filters by reason the files are kept"));
 			AddPill(FString {}, TEXT("All"), TEXT("Every kept file"), Accent, Result.FilesExternalKept.Num());
 			for (const auto& Pair : ByReason) {
 				AddPill(Pair.Key, Pair.Key, FString {}, PjcWidgets::GetColor("ProjectCleaner.Color.Muted"), Pair.Value);
 			}
 		}
-		bHasFilters = true;
 	}
 }
 
@@ -2050,15 +2033,7 @@ void SPjcTabIssues::OnFilterClicked(const FString& Key) {
 		Filters.Reset();
 	}
 	else {
-		if (Filters.Contains(Key)) {
-			Filters.Remove(Key);
-		}
-		else {
-			Filters.Add(Key);
-		}
-		if (FilterKeys.Num() > 0 && FilterKeys.Difference(Filters).Num() == 0) {
-			Filters.Reset();
-		}
+		SPjcFilterPills::Toggle(Filters, Key, FilterKeys);
 	}
 	RebuildRows();
 	RebuildList();

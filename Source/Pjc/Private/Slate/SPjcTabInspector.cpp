@@ -5,6 +5,7 @@
 #include "Slate/PjcTabs.h"
 #include "Slate/PjcWidgets.h"
 #include "Slate/SPjcClassBar.h"
+#include "Slate/SPjcFilterPills.h"
 #include "Slate/SPjcDialog.h"
 #include "Slate/SPjcScanBar.h"
 #include "Slate/SPjcToolFrame.h"
@@ -547,13 +548,9 @@ TSharedRef<SWidget> SPjcTabInspector::MakeFinder() {
 						SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder"))).Padding(FMargin {0.0f, 4.0f})
 						[
 							SNew(SVerticalBox)
-							+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {10.0f, 2.0f, 10.0f, 5.0f})
-							[
-								PjcWidgets::MakeFilterHeading(FText::FromString(TEXT("STATUS FILTERS")), FText::FromString(TEXT("Filters the list by asset status")))
-							]
 							+ SVerticalBox::Slot().AutoHeight()
 							[
-								SAssignNew(FinderPills, SVerticalBox)
+								SAssignNew(FinderPills, SPjcFilterPills)
 							]
 							+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {6.0f, 2.0f, 6.0f, 6.0f})
 							[
@@ -561,10 +558,6 @@ TSharedRef<SWidget> SPjcTabInspector::MakeFinder() {
 								[
 									SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(PjcInspectorColor("ProjectCleaner.Color.Line"))
 								]
-							]
-							+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {10.0f, 2.0f, 10.0f, 5.0f})
-							[
-								PjcWidgets::MakeFilterHeading(FText::FromString(TEXT("ASSET FILTERS")), FText::FromString(TEXT("Filters by asset class. Classes in color are listed")))
 							]
 							+ SVerticalBox::Slot().FillHeight(1.0f)
 							[
@@ -729,62 +722,37 @@ void SPjcTabInspector::RebuildFinderPills(const TMap<EStatusFilter, int32>& Coun
 		{EStatusFilter::Review, TEXT("Review"), TEXT("Possibly used. Clean project keeps it."), TEXT("ProjectCleaner.Color.ReviewFill")},
 	};
 	// clang-format on
-	FinderPills->ClearChildren();
-	for (const FPill& Pill : Pills) {
-		const EStatusFilter Filter = Pill.Filter;
-		// clang-format off
-		FinderPills->AddSlot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 4.0f})
-		[
-			PjcWidgets::MakeFilterPill(
-				Pill.Label,
-				Pill.ToolTip,
-				FString {},
-				PjcInspectorColor(Pill.Color),
-				Counts.FindRef(Filter),
-				Filter != EStatusFilter::All,
-				[this, Filter]() { return FinderStatus == Filter; },
-				[this, Filter]() { return Filter != EStatusFilter::All && FinderStatus != EStatusFilter::All && FinderStatus != Filter; },
-				[this, Filter]() {
-					FinderStatus = Filter;
-					ApplyFinderFilter();
-				}
-			)
-		];
-		// clang-format on
+	const auto AddPill = [this, &Counts](const EStatusFilter Filter, FPjcFilterPill Pill) {
+		Pill.Num = Counts.FindRef(Filter);
+		Pill.bAll = Filter == EStatusFilter::All;
+		Pill.bEnabled = Filter != EStatusFilter::Loaded || Pill.Num > 0;
+		Pill.IsOn = [this, Filter]() {
+			return FinderStatus == Filter;
+		};
+		Pill.OnClick = [this, Filter]() {
+			FinderStatus = Filter;
+			ApplyFinderFilter();
+		};
+		FinderPills->AddPill(Pill);
+	};
+	FinderPills->Clear();
+	FinderPills->AddHeading(TEXT("STATUS FILTERS"), TEXT("Filters the list by asset status"));
+	for (const FPill& Each : Pills) {
+		FPjcFilterPill Pill;
+		Pill.Label = Each.Label;
+		Pill.ToolTip = Each.ToolTip;
+		Pill.Color = PjcInspectorColor(Each.Color);
+		AddPill(Each.Filter, Pill);
 	}
 
 	// Loaded is not a status: the assets the Inspector loaded to read where references are set, until unloaded or a new scan
-	const int32 NumLoaded = Counts.FindRef(EStatusFilter::Loaded);
-	// clang-format off
-	FinderPills->AddSlot().AutoHeight().Padding(FMargin {8.0f, 2.0f, 8.0f, 6.0f})
-	[
-		SNew(SBox).HeightOverride(1.0f)
-		[
-			SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(PjcInspectorColor("ProjectCleaner.Color.Line"))
-		]
-	];
-	FinderPills->AddSlot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 4.0f})
-	[
-		SNew(SBox)
-		.IsEnabled(NumLoaded > 0)
-		[
-			PjcWidgets::MakeFilterPill(
-				TEXT("Loaded"),
-				TEXT("Assets loaded by the Inspector to read reference locations. They stay in memory until you unload them or scan again."),
-				TEXT("Click to list and unload them"),
-				PjcInspectorColor("ProjectCleaner.Color.Yellow"),
-				NumLoaded,
-				true,
-				[this]() { return FinderStatus == EStatusFilter::Loaded; },
-				[this]() { return FinderStatus != EStatusFilter::All && FinderStatus != EStatusFilter::Loaded; },
-				[this]() {
-					FinderStatus = EStatusFilter::Loaded;
-					ApplyFinderFilter();
-				}
-			)
-		]
-	];
-	// clang-format on
+	FinderPills->AddLine();
+	FPjcFilterPill Loaded;
+	Loaded.Label = TEXT("Loaded");
+	Loaded.ToolTip = TEXT("Assets loaded by the Inspector to read reference locations. They stay in memory until you unload them or scan again.");
+	Loaded.More = TEXT("Click to list and unload them");
+	Loaded.Color = PjcInspectorColor("ProjectCleaner.Color.Yellow");
+	AddPill(EStatusFilter::Loaded, Loaded);
 }
 
 void SPjcTabInspector::RebuildFinder() {
@@ -839,15 +807,11 @@ void SPjcTabInspector::ApplyFinderFilter() {
 		Item.ClassName = Row->ClassName;
 		Item.Label = Row->ClassLabel;
 		Item.Color = Row->IconColor;
-		Item.ToolTip = Row->ClassName.ToString();
 		++Item.Num;
 	}
 	if (FinderClasses.IsValid()) {
 		TArray<FPjcClassBarItem> Items;
 		Classes.GenerateValueArray(Items);
-		Items.Sort([](const FPjcClassBarItem& A, const FPjcClassBarItem& B) {
-			return A.Num != B.Num ? A.Num > B.Num : A.Label < B.Label;
-		});
 		FinderClasses->SetItems(Items);
 	}
 	RebuildFinderPills(Counts);

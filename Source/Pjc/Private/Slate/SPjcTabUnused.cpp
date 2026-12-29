@@ -5,6 +5,7 @@
 #include "Slate/PjcTabs.h"
 #include "Slate/PjcWidgets.h"
 #include "Slate/SPjcClassBar.h"
+#include "Slate/SPjcFilterPills.h"
 #include "AssetThumbnail.h"
 #include "Slate/SPjcScanBar.h"
 #include "Slate/SPjcSizeMap.h"
@@ -1361,21 +1362,10 @@ TSharedRef<SWidget> SPjcTabUnused::MakeAssetPane() {
 							+ SVerticalBox::Slot().AutoHeight()
 							[
 								SNew(SVerticalBox)
-								.Visibility_Lambda([this]() { return bHasPills ? EVisibility::Visible : EVisibility::Collapsed; })
-								+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {10.0f, 2.0f, 10.0f, 5.0f})
-								[
-									SNew(STextBlock)
-									.Text_Lambda([this]() { return FText::FromString(Set == EPjcAssetSet::Used ? TEXT("USAGE FILTERS") : TEXT("STATUS FILTERS")); })
-									.ToolTip(PjcWidgets::MakeToolTip(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([this]() {
-										const TCHAR* Used = TEXT("Why assets are used, as in the Reason column. You can pick more than one.");
-										return FText::FromString(Set == EPjcAssetSet::Used ? Used : TEXT("Assets the last delete could not remove"));
-									}))))
-									.Font(FPjcStyles::GetFont("Bold", 8))
-									.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-								]
+								.Visibility_Lambda([this]() { return Pills->IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible; })
 								+ SVerticalBox::Slot().AutoHeight()
 								[
-									SAssignNew(PillsBox, SVerticalBox)
+									SAssignNew(Pills, SPjcFilterPills)
 								]
 								+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {6.0f, 2.0f, 6.0f, 6.0f})
 								[
@@ -1384,14 +1374,6 @@ TSharedRef<SWidget> SPjcTabUnused::MakeAssetPane() {
 										SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Line"))
 									]
 								]
-							]
-							+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {10.0f, 2.0f, 10.0f, 5.0f})
-							[
-								SNew(STextBlock)
-								.Text(FText::FromString(TEXT("ASSET FILTERS")))
-								.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Filter by asset class. Classes in color are listed"))))
-								.Font(FPjcStyles::GetFont("Bold", 8))
-								.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 							]
 							+ SVerticalBox::Slot().FillHeight(1.0f)
 							[
@@ -1596,27 +1578,6 @@ void SPjcTabUnused::ApplyAssetFilter() {
 }
 
 void SPjcTabUnused::RebuildChips() {
-	struct FChip
-	{
-		FName ClassName;
-		PjcWidgets::FAssetType Type;
-		int32 Num = 0;
-		int64 Size = 0;
-	};
-	TMap<FName, FChip> Chips;
-	for (const auto& Row : FolderRows) {
-		FChip& Chip = Chips.FindOrAdd(Row->ClassName);
-		Chip.ClassName = Row->ClassName;
-		Chip.Type = PjcWidgets::FAssetType {Row->ClassLabel, Row->Color, Row->Icon};
-		++Chip.Num;
-		Chip.Size += Row->Size;
-	}
-	TArray<FChip> Sorted;
-	Chips.GenerateValueArray(Sorted);
-	Sorted.Sort([](const FChip& A, const FChip& B) {
-		return A.Size != B.Size ? A.Size > B.Size : A.Type.Label < B.Type.Label;
-	});
-
 	// the filter pills: All, then what keeps the assets in the list (Used), Delete failed (Unused). Picked ones are in their
 	// color, the others grey while one is picked
 	struct FPill
@@ -1628,22 +1589,22 @@ void SPjcTabUnused::RebuildChips() {
 		int32 Num = 0;
 		int64 Size = 0;
 	};
-	TMap<EPjcUsageReason, FPill> Pills;
+	TMap<EPjcUsageReason, FPill> PillOfReason;
 	for (const auto& Row : FolderRows) {
 		if (Set != EPjcAssetSet::Used || Row->ReasonKey == EPjcUsageReason::None) continue;
 
-		FPill& Pill = Pills.FindOrAdd(Row->ReasonKey);
+		FPill& Pill = PillOfReason.FindOrAdd(Row->ReasonKey);
 		Pill.Key = Row->ReasonKey;
 		++Pill.Num;
 		Pill.Size += Row->Size;
 	}
 	// a picked filter this folder has none of stays, so it can be taken off
 	for (const EPjcUsageReason Key : ReasonFilters) {
-		FPill& Pill = Pills.FindOrAdd(Key);
+		FPill& Pill = PillOfReason.FindOrAdd(Key);
 		Pill.Key = Key;
 	}
 	TArray<FPill> PillsSorted;
-	Pills.GenerateValueArray(PillsSorted);
+	PillOfReason.GenerateValueArray(PillsSorted);
 	for (auto& Pill : PillsSorted) {
 		FString Description;
 		SPjcOverviewPanel::GetReasonInfo(Pill.Key, Pill.Label, Description, Pill.Color);
@@ -1659,46 +1620,46 @@ void SPjcTabUnused::RebuildChips() {
 		return RankA != RankB ? RankA < RankB : (A.Num != B.Num ? A.Num > B.Num : A.Label < B.Label);
 	});
 
-	PillsBox->ClearChildren();
-	bHasPills = PillsSorted.Num() > 0;
-	const auto AddPill = [this](const EPjcUsageReason Key, const FString& Label, const FString& ToolTip, const FLinearColor& Color, const int32 Num) {
-		const auto IsOn = [this, Key]() {
-			return Key == EPjcUsageReason::None ? ReasonFilters.Num() == 0 : ReasonFilters.Contains(Key);
+	Pills->Clear();
+	if (PillsSorted.Num() > 0) {
+		Pills->AddHeading(TEXT("USAGE FILTERS"), TEXT("Why assets are used, as in the Reason column. You can pick more than one."));
+		const auto AddPill = [this](const EPjcUsageReason Key, const FPill& Pill) {
+			FPjcFilterPill Filter;
+			Filter.bAll = Key == EPjcUsageReason::None;
+			Filter.Label = Pill.Label;
+			Filter.ToolTip = Pill.ToolTip;
+			Filter.More = Filter.bAll ? TEXT("Click to show all assets of the list") : TEXT("Click to show them. Click other filters to add them");
+			Filter.Color = Pill.Color;
+			Filter.Num = Pill.Num;
+			Filter.IsOn = [this, Key]() {
+				return Key == EPjcUsageReason::None ? ReasonFilters.Num() == 0 : ReasonFilters.Contains(Key);
+			};
+			Filter.OnClick = [this, Key]() {
+				OnReasonChipClicked(Key);
+			};
+			Pills->AddPill(Filter);
 		};
-		const auto IsGrey = [this, Key, IsOn]() {
-			return Key != EPjcUsageReason::None && !IsOn() && ReasonFilters.Num() > 0;
-		};
-		const FString More = Key == EPjcUsageReason::None ? TEXT("Click to show all assets of the list")
-														  : TEXT("Click to show them. Click other filters to add them");
-		// clang-format off
-		PillsBox->AddSlot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 4.0f})
-		[
-			PjcWidgets::MakeFilterPill(Label, ToolTip, More, Color, Num, Key != EPjcUsageReason::None, IsOn, IsGrey, [this, Key]() { OnReasonChipClicked(Key); })
-		];
-		// clang-format on
-	};
-	if (bHasPills) {
-		AddPill(
-			EPjcUsageReason::None,
-			TEXT("All"),
-			TEXT("All listed assets in this folder"),
-			PjcWidgets::GetColor("ProjectCleaner.Color.Accent"),
-			FolderRows.Num()
-		);
+		FPill All;
+		All.Label = TEXT("All");
+		All.ToolTip = TEXT("All listed assets in this folder");
+		All.Color = PjcWidgets::GetColor("ProjectCleaner.Color.Accent");
+		All.Num = FolderRows.Num();
+		AddPill(EPjcUsageReason::None, All);
 		for (const auto& Pill : PillsSorted) {
-			AddPill(Pill.Key, Pill.Label, Pill.ToolTip, Pill.Color, Pill.Num);
+			AddPill(Pill.Key, Pill);
 		}
 	}
 
-	TArray<FPjcClassBarItem> Items;
-	for (const auto& Chip : Sorted) {
-		FPjcClassBarItem& Item = Items.AddDefaulted_GetRef();
-		Item.ClassName = Chip.ClassName;
-		Item.Label = Chip.Type.Label;
-		Item.Color = Chip.Type.Color;
-		Item.Num = Chip.Num;
-		Item.ToolTip = FString::Printf(TEXT("%s \u00B7 %s"), *Chip.ClassName.ToString(), *PjcFormat::Size(Chip.Size));
+	TMap<FName, FPjcClassBarItem> Classes;
+	for (const auto& Row : FolderRows) {
+		FPjcClassBarItem& Item = Classes.FindOrAdd(Row->ClassName);
+		Item.ClassName = Row->ClassName;
+		Item.Label = Row->ClassLabel;
+		Item.Color = Row->Color;
+		++Item.Num;
 	}
+	TArray<FPjcClassBarItem> Items;
+	Classes.GenerateValueArray(Items);
 	ClassBar->SetItems(Items);
 }
 
@@ -1917,17 +1878,7 @@ void SPjcTabUnused::OnReasonChipClicked(const EPjcUsageReason Key) {
 		ReasonFilters.Reset();
 	}
 	else {
-		if (ReasonFilters.Contains(Key)) {
-			ReasonFilters.Remove(Key);
-		}
-		else {
-			ReasonFilters.Add(Key);
-		}
-		// every filter picked is all of them: All again
-		const TSet<EPjcUsageReason> Keys = GetReasonKeys();
-		if (Keys.Num() > 0 && Keys.Difference(ReasonFilters).Num() == 0) {
-			ReasonFilters.Reset();
-		}
+		SPjcFilterPills::Toggle(ReasonFilters, Key, GetReasonKeys());
 	}
 	ApplyAssetFilter();
 }

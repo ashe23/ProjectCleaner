@@ -13,6 +13,7 @@
 class FTabManager;
 class SBox;
 class SPjcClassBar;
+class SPjcFilterPills;
 class SSearchBox;
 class SVerticalBox;
 class SWrapBox;
@@ -283,7 +284,7 @@ class SPjcTabInspector final : public SCompoundWidget
 	TSharedPtr<SPjcClassBar> FinderClasses;
 	TSharedPtr<SListView<FRowPtr>> FinderList;
 	TSharedPtr<SSearchBox> FinderSearch;
-	TSharedPtr<SVerticalBox> FinderPills;
+	TSharedPtr<SPjcFilterPills> FinderPills;
 	FString FinderText;
 	EStatusFilter FinderStatus = EStatusFilter::All;
 

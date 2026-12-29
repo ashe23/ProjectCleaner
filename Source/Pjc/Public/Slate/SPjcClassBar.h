@@ -8,24 +8,33 @@
 
 class SVerticalBox;
 
-// One class in the bar
+// Assets of one class in the list
 struct FPjcClassBarItem
 {
 	FName ClassName;
 	FString Label;
 	FLinearColor Color = FLinearColor::Gray;
 	int32 Num = 0;
-	FString ToolTip;
 };
 
 /**
- * Class filter of a list as a bar of toggles next to it: every class with its color and count. A click turns one class
- * on or off, no modifier key. A class in its color is listed, a grey one is not; with nothing picked every class is
- * listed. "All classes" on top: a click turns every class on, the next one turns every class off.
+ * Asset filters of a list, next to it (Assets, Inspector): every class with its color and count, by name. Classes with
+ * the same name are one row. A click turns one row on or off, no modifier key. A class in its color is listed, a grey
+ * one is not; with nothing picked every class is listed. "All classes" on top: a click turns every class on, the next
+ * one turns every class off. The search only makes the rows fewer, it does not filter the assets.
  */
 class SPjcClassBar final : public SCompoundWidget
 {
   public:
+
+	// Classes with one name
+	struct FRow
+	{
+		FString Label;
+		FLinearColor Color = FLinearColor::Gray;
+		int32 Num = 0;
+		TArray<FName> ClassNames;
+	};
 
 	SLATE_BEGIN_ARGS(SPjcClassBar) {}
 	SLATE_EVENT(FSimpleDelegate, OnChanged)
@@ -33,34 +42,35 @@ class SPjcClassBar final : public SCompoundWidget
 
 	void Construct(const FArguments& InArgs);
 
-	// Classes of the list, in the order to show. Picks of classes that are gone are dropped
-	void SetItems(const TArray<FPjcClassBarItem>& InItems);
+	// Classes of the list. Picks of classes that are gone are dropped
+	void SetItems(const TArray<FPjcClassBarItem>& Items);
 	// Whether assets of the class are listed
 	bool IsShown(const FName ClassName) const;
 	// Every class on again, without telling the owner
 	void Reset();
-	// A click on a class, or on "All classes" for None
-	void Toggle(const FName ClassName);
-
-	bool IsAllOn() const {
-		return !bNone && Picked.Num() == 0;
-	}
-	bool IsNone() const {
-		return bNone;
-	}
-	const TSet<FName>& GetPicked() const {
-		return Picked;
-	}
+	// A click on a row, or on "All classes" for an empty label
+	void Toggle(const FString& Label);
+	void SetSearch(const FString& InSearch);
+	// Rows that match the search
+	TArray<FRow> GetRows() const;
 
   private:
 
-	TSharedRef<SWidget> MakeRow(const FPjcClassBarItem& Item);
+	bool IsRowOn(const FString& Label) const {
+		return !bNone && (Picked.Num() == 0 || Picked.Contains(Label));
+	}
+	void RebuildRows();
+	TSharedRef<SWidget> MakeRow(const FRow& Row);
 
 	FSimpleDelegate OnChanged;
-	TArray<FPjcClassBarItem> Items;
-	TSharedPtr<SVerticalBox> Rows;
-	// Classes turned on; empty with bNone false: every class is on
-	TSet<FName> Picked;
+	// By name
+	TArray<FRow> Rows;
+	TMap<FName, FString> Labels;
+	int32 NumAssets = 0;
+	FString Search;
+	TSharedPtr<SVerticalBox> RowsBox;
+	// Rows turned on; empty with bNone false: every class is on
+	TSet<FString> Picked;
 	// Every class turned off
 	bool bNone = false;
 };
