@@ -22,6 +22,9 @@
 #include "Engine/ObjectLibrary.h"
 #include "Engine/AssetManager.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/GenericWindow.h"
+#include "GenericPlatform/GenericWindowDefinition.h"
+#include "Widgets/SWindow.h"
 #include "Slate/PjcActions.h"
 #include "Slate/SPjcTabIssues.h"
 #include "Slate/SPjcTabUnused.h"
@@ -2671,6 +2674,34 @@ bool FPjcTestCleanGate::RunTest(const FString& Parameters) {
 	return true;
 }
 
+// A window without rendering. Before UE 5.8 the engine stops when it asks one for its size, and it does so when an asset
+// editor closes and saves the layout; "no size" is a valid answer.
+class FPjcTestWindow : public FGenericWindow
+{
+public:
+	explicit FPjcTestWindow(const TSharedPtr<FGenericWindow>& Window) {
+		if (Window.IsValid() && Window->IsDefinitionValid()) Definition = MakeShared<FGenericWindowDefinition>(Window->GetDefinition());
+	}
+
+	virtual bool GetRestoredDimensions(int32& X, int32& Y, int32& Width, int32& Height) override {
+		return false;
+	}
+
+	static void ReplaceAll(const TArray<TSharedRef<SWindow>>& Windows) {
+		// SetNativeWindow works only once for a window: the member itself, which a derived class may name
+		struct FAccess : SWindow
+		{
+			static TSharedPtr<FGenericWindow> SWindow::* Get() {
+				return &FAccess::NativeWindow;
+			}
+		};
+		for (const TSharedRef<SWindow>& Window : Windows) {
+			Window.Get().*FAccess::Get() = MakeShared<FPjcTestWindow>(Window->GetNativeWindow());
+			ReplaceAll(Window->GetChildWindows());
+		}
+	}
+};
+
 // Clean project closes the asset editors first; CloseAssetEditors says whether every one closed (6dbd7f4)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestCloseEditors, "ProjectCleaner.Clean.CloseEditors", PJC_TEST_FLAGS)
 
@@ -2683,13 +2714,6 @@ bool FPjcTestCloseEditors::RunTest(const FString& Parameters) {
 		AddInfo(TEXT("Skipped, needs the editor UI"));
 		return true;
 	}
-#if ENGINE_MAJOR_VERSION < 5 || (ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION < 8)
-	// before UE 5.8 the engine asserts when an asset editor window closes without rendering (GenericWindow::GetRestoredDimensions)
-	if (!FApp::CanEverRender()) {
-		AddInfo(TEXT("Skipped, before UE 5.8 an asset editor cannot close without rendering (-nullrhi)"));
-		return true;
-	}
-#endif
 
 	const FString Folder = TEXT("/Game/PjcCloseEditors");
 	ON_SCOPE_EXIT {
@@ -2706,6 +2730,7 @@ bool FPjcTestCloseEditors::RunTest(const FString& Parameters) {
 		AddInfo(TEXT("Skipped, the asset editor did not open in this editor run"));
 	}
 	else {
+		if (!FApp::CanEverRender()) FPjcTestWindow::ReplaceAll(FSlateApplication::Get().GetTopLevelWindows());
 		TestTrue(TEXT("every editor closed"), UPjcSubsystem::CloseAssetEditors());
 		TestEqual(TEXT("no edited assets"), Editors->GetAllEditedAssets().Num(), 0);
 	}
