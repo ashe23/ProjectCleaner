@@ -84,16 +84,16 @@ void SPjcWindow::Construct(const FArguments& InArgs) {
 	if (!View.Text.IsEmpty()) {
 		Head->AddSlot().AutoHeight().Padding(FMargin {0.0f, 3.0f, 0.0f, 0.0f})
 		[
-			MakeText(View.Text, FSlateColor::UseSubduedForeground(), 32.0f)
+			MakeText(View.Text, FSlateColor::UseSubduedForeground(), 40.0f)
 		];
 	}
 	const TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
 	Body->AddSlot().AutoHeight()
 	[
 		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(FMargin {0.0f, 0.0f, 12.0f, 0.0f})
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 12.0f, 0.0f})
 		[
-			PjcWindowIcon(View.Icon, View.Color, 20.0f)
+			PjcWindowIcon(View.Icon, View.Color, View.Text.IsEmpty() ? 20.0f : 28.0f)
 		]
 		+ SHorizontalBox::Slot().FillWidth(1.0f)
 		[
