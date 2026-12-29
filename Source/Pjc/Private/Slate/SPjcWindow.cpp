@@ -1,0 +1,345 @@
+// Copyright Ashot Barkhudaryan. All Rights Reserved.
+
+#include "Slate/SPjcWindow.h"
+#include "Slate/PjcWidgets.h"
+#include "Slate/SPjcTable.h"
+#include "PjcFormat.h"
+#include "PjcShim.h"
+#include "PjcStyles.h"
+#include "PjcSubsystem.h"
+// Engine Headers
+#include "AssetThumbnail.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SWindow.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/Views/STableRow.h"
+
+namespace
+{
+	// unity builds join files: names unique to this file
+	constexpr float PjcWindowPadding = 16.0f;
+	constexpr float PjcWindowMaxHeight = 680.0f;
+	constexpr float PjcWindowMinWidth = 380.0f;
+	constexpr float PjcWindowMinHeight = 150.0f;
+	constexpr float PjcAssetListRow = 48.0f;
+	constexpr int32 PjcAssetListRows = 5;
+	constexpr float PjcAssetListPreview = 40.0f;
+
+	FLinearColor PjcWindowColor(const FName Name) {
+		return PjcWidgets::GetColor(FName {*(TEXT("ProjectCleaner.Color.") + Name.ToString())});
+	}
+
+	TSharedRef<SWidget> PjcWindowIcon(const FName Icon, const FName Color, const float Size) {
+		const FSlateBrush* Brush = FPjcStyles::Get().GetBrush(FName {*(TEXT("ProjectCleaner.Icon.") + Icon.ToString())});
+		// clang-format off
+		return SNew(SBox).WidthOverride(Size).HeightOverride(Size)
+			[
+				SNew(SImage).Image(Brush).ColorAndOpacity(PjcWindowColor(Color))
+			];
+		// clang-format on
+	}
+}	// namespace
+
+void SPjcWindow::Construct(const FArguments& InArgs) {
+	const FPjcWindowView& View = InArgs._View;
+	Width = View.Width;
+
+	const TSharedRef<SHorizontalBox> Heading = SNew(SHorizontalBox);
+	// clang-format off
+	Heading->AddSlot().AutoWidth()
+	[
+		SNew(STextBlock).Text(FText::FromString(View.Heading)).Font(FCoreStyle::GetDefaultFontStyle("Bold", 12)).ColorAndOpacity(PjcWindowColor(TEXT("Strong")))
+	];
+	if (!View.HeadingMore.IsEmpty()) {
+		Heading->AddSlot().AutoWidth().Padding(FMargin {5.0f, 0.0f, 0.0f, 0.0f})
+		[
+			SNew(STextBlock).Text(FText::FromString(View.HeadingMore)).Font(FCoreStyle::GetDefaultFontStyle("Bold", 12)).ColorAndOpacity(PjcWindowColor(TEXT("Yellow")))
+		];
+	}
+	const TSharedRef<SVerticalBox> Head = SNew(SVerticalBox);
+	Head->AddSlot().AutoHeight()
+	[
+		Heading
+	];
+	if (!View.Text.IsEmpty()) {
+		Head->AddSlot().AutoHeight().Padding(FMargin {0.0f, 3.0f, 0.0f, 0.0f})
+		[
+			MakeText(View.Text, FSlateColor::UseSubduedForeground(), 32.0f)
+		];
+	}
+	const TSharedRef<SVerticalBox> Body = SNew(SVerticalBox);
+	Body->AddSlot().AutoHeight()
+	[
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {0.0f, 0.0f, 12.0f, 0.0f})
+		[
+			PjcWindowIcon(View.Icon, View.Color, 20.0f)
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f)
+		[
+			Head
+		]
+	];
+	// clang-format on
+	bool bFills = false;
+	for (const auto& Part : View.Parts) {
+		const FMargin Padding {0.0f, 12.0f, 0.0f, 0.0f};
+		if (Part.bFill) {
+			bFills = true;
+			Body->AddSlot().FillHeight(1.0f).Padding(Padding)[Part.Widget];
+		}
+		else {
+			Body->AddSlot().AutoHeight().Padding(Padding)[Part.Widget];
+		}
+	}
+
+	const TSharedRef<SHorizontalBox> Footer = SNew(SHorizontalBox);
+	// clang-format off
+	if (!View.FooterIcon.IsNone()) {
+		Footer->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 6.0f, 0.0f})
+		[
+			PjcWindowIcon(View.FooterIcon, View.FooterColor, 14.0f)
+		];
+	}
+	Footer->AddSlot().FillWidth(1.0f).VAlign(VAlign_Center)
+	[
+		SNew(SPjcFitText)
+		.Text(View.FooterText)
+		.ColorAndOpacity(PjcWindowColor(View.FooterColor))
+		.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(View.FooterToolTip)))
+	];
+	for (int32 Index = 0; Index < View.Buttons.Num(); ++Index) {
+		Footer->AddSlot().AutoWidth().Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
+		[
+			MakeButton(View.Buttons[Index], Index)
+		];
+	}
+
+	ChildSlot
+	[
+		SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.GroupBorder"))).Padding(0.0f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().FillHeight(1.0f).VAlign(bFills ? VAlign_Fill : VAlign_Top).Padding(FMargin {PjcWindowPadding, 14.0f})
+			[
+				Body
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).HeightOverride(1.0f)
+				[
+					SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(PjcWindowColor(TEXT("Line")))
+				]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {PjcWindowPadding, 10.0f})
+			[
+				Footer
+			]
+		]
+	];
+	// clang-format on
+}
+
+TSharedRef<SWidget> SPjcWindow::MakeText(const FString& Text, const FSlateColor& Color, const float Indent) {
+	// before the first frame the window has no size: the text must already know where it wraps, the height comes from it
+	const auto GetWrap = [this, Indent]() {
+		const float Now = GetCachedGeometry().GetLocalSize().X;
+		return FMath::Max(100.0f, (Now > 1.0f ? Now : Width) - 2.0f * PjcWindowPadding - Indent);
+	};
+	return SNew(STextBlock).Text(FText::FromString(Text)).ColorAndOpacity(Color).WrapTextAt_Lambda(GetWrap);
+}
+
+TSharedRef<SWidget> SPjcWindow::MakeNote(const FString& Text, const FName Color, const float InWidth) {
+	const TSharedRef<STextBlock> Note = SNew(STextBlock).Text(FText::FromString(Text)).ColorAndOpacity(FSlateColor::UseSubduedForeground());
+	// as in MakeText: the edge and the padding of the note go off too
+	const TWeakPtr<STextBlock> WeakNote = Note;
+	const float First = InWidth - 2.0f * PjcWindowPadding - 24.0f;
+	Note->SetWrapTextAt(TAttribute<float>::Create(TAttribute<float>::FGetter::CreateLambda([WeakNote, First]() {
+		const TSharedPtr<STextBlock> Pinned = WeakNote.Pin();
+		const float Now = Pinned.IsValid() ? Pinned->GetCachedGeometry().GetLocalSize().X : 0.0f;
+		return FMath::Max(100.0f, Now > 1.0f ? Now : First);
+	})));
+	// clang-format off
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().AutoWidth()
+		[
+			SNew(SBox).WidthOverride(3.0f)
+			[
+				SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(PjcWidgets::GetColor(Color))
+			]
+		]
+		+ SHorizontalBox::Slot().FillWidth(1.0f)
+		[
+			SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder"))).Padding(FMargin {10.0f, 6.0f})
+			[
+				Note
+			]
+		];
+	// clang-format on
+}
+
+TSharedRef<SWidget> SPjcWindow::MakeButton(const FPjcWindowButton& Button, const int32 Index) {
+	const TFunction<bool()> IsEnabled = Button.IsEnabled;
+	const TFunction<void()> OnClick = Button.OnClick;
+	const bool bPlain = Button.Look == EPjcWindowButton::Plain;
+#if ENGINE_MAJOR_VERSION < 5
+	const FButtonStyle* Style = &PjcShim::GetButtonStyle427(false);
+#else
+	const FButtonStyle* Style = &FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+#endif
+	if (Button.Look == EPjcWindowButton::Main) Style = &PjcShim::GetPrimaryButtonStyle();
+	if (Button.Look == EPjcWindowButton::Danger) Style = &PjcShim::GetDangerButtonStyle();
+	// clang-format off
+	return SNew(SButton)
+		.ButtonStyle(Style)
+#if ENGINE_MAJOR_VERSION < 5
+		.ForegroundColor(FSlateColor::UseForeground())
+#endif
+		.ContentPadding(FMargin {14.0f, 3.0f})
+		.Cursor(EMouseCursor::Hand)
+		.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(Button.ToolTip)))
+		.IsEnabled_Lambda([IsEnabled]() { return !IsEnabled || IsEnabled(); })
+		.OnClicked_Lambda([this, OnClick, Index]() {
+			if (OnClick) {
+				OnClick();
+			}
+			else {
+				Close(Index);
+			}
+			return FReply::Handled();
+		})
+		[
+			SNew(STextBlock).Text(FText::FromString(Button.Label)).ColorAndOpacity(bPlain ? FSlateColor::UseForeground() : FSlateColor {FLinearColor::White})
+		];
+	// clang-format on
+}
+
+void SPjcWindow::Close(const int32 Index) {
+	Clicked = Index;
+	if (const TSharedPtr<SWindow> Pinned = Window.Pin()) Pinned->RequestDestroyWindow();
+}
+
+FReply SPjcWindow::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) {
+	if (KeyEvent.GetKey() != EKeys::Escape) return SCompoundWidget::OnKeyDown(Geometry, KeyEvent);
+
+	Close(INDEX_NONE);
+	return FReply::Handled();
+}
+
+int32 SPjcWindow::Show(const FPjcWindowView& View) {
+	const TSharedRef<SPjcWindow> Content = SNew(SPjcWindow).View(View);
+	const FVector2D Desired = PjcWidgets::GetContentSize(Content);
+	const FVector2D Size {
+	  FMath::Max(View.Width, static_cast<float>(Desired.X)),
+	  FMath::Clamp(static_cast<float>(Desired.Y), PjcWindowMinHeight, PjcWindowMaxHeight),
+	};
+	// clang-format off
+	const TSharedRef<SWindow> Shown = SNew(SWindow)
+		.Title(FText::FromString(View.Title))
+		.ClientSize(Size)
+		.MinWidth(PjcWindowMinWidth)
+		.MinHeight(PjcWindowMinHeight)
+		.SupportsMaximize(false)
+		.SupportsMinimize(false)
+		.SizingRule(ESizingRule::UserSized);
+	// clang-format on
+	Content->Window = Shown;
+	Shown->SetContent(Content);
+	Shown->SetWidgetToFocusOnActivate(Content);
+
+	PjcWidgets::ShowModal(Shown);
+	return Content->Clicked;
+}
+
+void SPjcAssetList::Construct(const FArguments& InArgs) {
+	Pool = PjcWidgets::MakeThumbnailPool();
+	for (int32 Index = 0; Index < InArgs._Assets.Num(); ++Index) {
+		const FItemPtr Item = MakeShared<FItem>();
+		Item->Asset = InArgs._Assets[Index];
+		Item->Size = UPjcSubsystem::GetAssetSize(Item->Asset);
+		if (InArgs._Why.IsValidIndex(Index)) Item->Why = InArgs._Why[Index];
+		Items.Add(Item);
+	}
+	const float Height = FMath::Clamp(Items.Num(), 1, PjcAssetListRows) * PjcAssetListRow + 2.0f;
+	// clang-format off
+	ChildSlot
+	[
+		SNew(SBox).MinDesiredHeight(Height).MaxDesiredHeight(Height)
+		[
+			SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder"))).Padding(1.0f)
+			[
+				SNew(SListView<FItemPtr>)
+				.ListItemsSource(&Items)
+				.SelectionMode(ESelectionMode::None)
+				.OnGenerateRow(this, &SPjcAssetList::MakeRow)
+			]
+		]
+	];
+	// clang-format on
+}
+
+void SPjcAssetList::Tick(const FGeometry& Geometry, const double Now, const float DeltaTime) {
+	SCompoundWidget::Tick(Geometry, Now, DeltaTime);
+	// the engine loads previews in the tick of the editor, which stops while a modal window is open
+	Pool->Tick(DeltaTime);
+}
+
+TSharedRef<ITableRow> SPjcAssetList::MakeRow(FItemPtr Item, const TSharedRef<STableViewBase>& Owner) {
+	const PjcWidgets::FAssetType& Type = PjcWidgets::GetAssetType(Item->Asset);
+	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
+	const FString Name = Item->Asset.AssetName.ToString();
+	const FString Folder = Item->Asset.PackagePath.ToString().Mid(1);
+	const bool bWhy = !Item->Why.IsEmpty();
+	// clang-format off
+	return SNew(STableRow<FItemPtr>, Owner)
+		.Style(&FPjcStyles::Get().GetWidgetStyle<FTableRowStyle>("ProjectCleaner.TableRow"))
+		[
+			SNew(SBox)
+			.HeightOverride(PjcAssetListRow)
+			.ToolTip(PjcWidgets::MakeToolTip(Name, Item->Asset.PackageName.ToString(), Item->Why))
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 10.0f, 0.0f})
+				[
+					SNew(SBox).WidthOverride(PjcAssetListPreview).HeightOverride(PjcAssetListPreview)
+					[
+						PjcWidgets::MakeThumbnail(Item->Asset, Pool)
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SPjcFitText).Text(Name)
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 2.0f, 0.0f, 0.0f})
+					[
+						SNew(SPjcFitText)
+						.Text(bWhy ? Item->Why : Folder)
+						.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
+						.ColorAndOpacity(bWhy ? FSlateColor {PjcWindowColor(TEXT("Yellow"))} : Muted)
+						.TrimStart(!bWhy)
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {10.0f, 0.0f})
+				[
+					SNew(STextBlock).Text(FText::FromString(Type.Label)).ColorAndOpacity(Muted)
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 12.0f, 0.0f})
+				[
+					SNew(SBox).MinDesiredWidth(66.0f).HAlign(HAlign_Right)
+					[
+						SNew(STextBlock).Text(FText::FromString(PjcFormat::Size(Item->Size))).Font(PjcWidgets::GetFontMono(9))
+					]
+				]
+			]
+		];
+	// clang-format on
+}

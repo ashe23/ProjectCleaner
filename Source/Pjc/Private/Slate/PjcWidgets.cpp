@@ -7,6 +7,7 @@
 #include "PjcShim.h"
 #include "PjcStyles.h"
 // Engine Headers
+#include "AssetThumbnail.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetToolsModule.h"
 #include "Framework/Application/SlateApplication.h"
@@ -161,6 +162,24 @@ namespace PjcWidgets
 
 	FLinearColor GetColor(const FName Name) {
 		return FPjcStyles::Get().GetColor(Name);
+	}
+
+	TSharedPtr<FAssetThumbnailPool> MakeThumbnailPool() {
+#if ENGINE_MAJOR_VERSION < 5
+		return MakeShared<FAssetThumbnailPool>(1024, true);
+#else
+		return MakeShared<FAssetThumbnailPool>(1024);
+#endif
+	}
+
+	TSharedRef<SWidget> MakeThumbnail(const FAssetData& Asset, const TSharedPtr<FAssetThumbnailPool>& Pool) {
+		// saved in the asset file, live on hover for assets in memory
+		const TSharedRef<FAssetThumbnail> Thumbnail = MakeShared<FAssetThumbnail>(Asset, 256, 256, Pool);
+		FAssetThumbnailConfig Config;
+		Config.bAllowFadeIn = false;
+		Config.bAllowHintText = false;
+		Config.ThumbnailLabel = EThumbnailLabel::NoLabel;
+		return Thumbnail->MakeThumbnailWidget(Config);
 	}
 
 	FVector2D GetContentSize(const TSharedRef<SWidget>& Content) {

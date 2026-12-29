@@ -34,6 +34,8 @@
 #include "Slate/SPjcTabInspector.h"
 #include "Slate/SPjcOverviewPanel.h"
 #include "Slate/SPjcHelpWindow.h"
+#include "Slate/SPjcWindow.h"
+#include "Slate/PjcWidgets.h"
 #include "Pjc.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformOutputDevices.h"
@@ -2344,6 +2346,49 @@ bool FPjcTestUiSettings::RunTest(const FString& Parameters) {
 	TestEntry(TEXT("/Game/Audio/Sounds/Foley"), TEXT("Foley"), TEXT("Audio/Sounds"));
 	TestEntry(TEXT("/Game/Maps/L_Main.L_Main"), TEXT("L_Main"), TEXT("Maps"));
 	TestEntry(TEXT("/Script/Engine.Texture2D"), TEXT("Texture2D"), TEXT("Engine"));
+	return true;
+}
+
+// Frame of the windows: all buttons are there with the hand cursor, and text wraps at the width before the first frame
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestUiWindow, "ProjectCleaner.UI.Window", PJC_TEST_FLAGS)
+
+bool FPjcTestUiWindow::RunTest(const FString& Parameters) {
+	if (!FSlateApplication::IsInitialized()) {
+		AddInfo(TEXT("Skipped, needs the editor UI"));
+		return true;
+	}
+	FPjcWindowView View;
+	View.Icon = TEXT("Lock");
+	View.Heading = TEXT("Heading");
+	View.Text = FString::ChrN(120, TEXT('x')).Replace(TEXT("xxxxxxxx"), TEXT("xxxxxxx "))
+		+ FString::ChrN(200, TEXT('y')).Replace(TEXT("yyyyyyyy"), TEXT("yyyyyyy "));
+	View.Parts.Add({SPjcWindow::MakeNote(View.Text, TEXT("ProjectCleaner.Color.Yellow"), View.Width)});
+	View.Buttons.SetNum(2);
+	View.Buttons[0].Label = TEXT("Cancel");
+	View.Buttons[1].Label = TEXT("Delete");
+	View.Buttons[1].Look = EPjcWindowButton::Danger;
+	View.Buttons[1].IsEnabled = []() {
+		return false;
+	};
+	const TSharedRef<SWidget> Window = SNew(SPjcWindow).View(View);
+	TestTrue(TEXT("long text does not make the window wider"), PjcWidgets::GetContentSize(Window).X <= View.Width);
+
+	TArray<TSharedRef<SWidget>> Buttons;
+	TArray<TSharedRef<SWidget>> Stack {Window};
+	while (Stack.Num() > 0) {
+		const TSharedRef<SWidget> Widget = PjcShim::PopArray(Stack);
+		if (Widget->GetType() == TEXT("SButton")) Buttons.Add(Widget);
+		FChildren* Children = Widget->GetChildren();
+		for (int32 Index = 0; Children && Index < Children->Num(); ++Index) Stack.Add(Children->GetChildAt(Index));
+	}
+	if (!TestEqual(TEXT("buttons"), Buttons.Num(), 2)) return false;
+
+	int32 NumEnabled = 0;
+	for (const auto& Button : Buttons) {
+		TestTrue(TEXT("hand cursor"), Button->OnCursorQuery(FGeometry {}, FPointerEvent {}).GetCursorType() == EMouseCursor::Hand);
+		NumEnabled += Button->IsEnabled() ? 1 : 0;
+	}
+	TestEqual(TEXT("enabled buttons"), NumEnabled, 1);
 	return true;
 }
 

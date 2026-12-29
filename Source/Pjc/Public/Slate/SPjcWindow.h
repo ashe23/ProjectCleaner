@@ -1,0 +1,141 @@
+// Copyright Ashot Barkhudaryan. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AssetRegistry/AssetData.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Widgets/Views/SListView.h"
+
+class FAssetThumbnailPool;
+class SVerticalBox;
+class SWindow;
+
+enum class EPjcWindowButton : uint8
+{
+	// Cancel, Output Log, Show in Issues
+	Plain,
+	// the action of the window
+	Main,
+	// the action, and it deletes
+	Danger,
+};
+
+struct FPjcWindowButton
+{
+	FString Label;
+	FString ToolTip;
+	EPjcWindowButton Look = EPjcWindowButton::Plain;
+	// always enabled when not set
+	TFunction<bool()> IsEnabled;
+	// runs and leaves the window open; closes the window when not set
+	TFunction<void()> OnClick;
+};
+
+// What a window of the plugin shows, from top to bottom
+struct FPjcWindowView
+{
+	// the bar of the window: the tool it belongs to (Assets, Issues, Clean project)
+	FString Title;
+
+	// ProjectCleaner.Icon.<Icon> in the color ProjectCleaner.Color.<Color>
+	FName Icon;
+	FName Color = TEXT("Link");
+	// what happens or happened: "Delete 3 assets"
+	FString Heading;
+	// after the heading, in yellow: more than the user asked for
+	FString HeadingMore;
+	FString Text;
+
+	struct FPart
+	{
+		TSharedRef<SWidget> Widget;
+		// takes the height the window has left: a list
+		bool bFill = false;
+	};
+	TArray<FPart> Parts;
+
+	// left of the buttons
+	FString FooterText;
+	FString FooterToolTip;
+	FName FooterIcon;
+	FName FooterColor = TEXT("Muted");
+	TArray<FPjcWindowButton> Buttons;
+
+	// what the window opens with, the height comes from its content
+	float Width = 560.0f;
+};
+
+/**
+ * Frame of all windows of the plugin: a heading that says what happens, the parts, and a footer with the buttons. The user
+ * can resize the window. Escape closes it as its Cancel does.
+ */
+class SPjcWindow final : public SCompoundWidget
+{
+  public:
+
+	SLATE_BEGIN_ARGS(SPjcWindow) {}
+	SLATE_ARGUMENT(FPjcWindowView, View)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+
+	// Shows it modal. The index of the button that closed it, INDEX_NONE for Escape and the X
+	static int32 Show(const FPjcWindowView& View);
+
+	// Text of a window: wraps at the width that the window has now
+	TSharedRef<SWidget> MakeText(const FString& Text, const FSlateColor& Color, const float Indent = 0.0f);
+
+	// A note with an edge in a style color, e.g. ProjectCleaner.Color.Yellow
+	// @param InWidth the width the window opens with
+	static TSharedRef<SWidget> MakeNote(const FString& Text, const FName Color, const float InWidth);
+
+	virtual bool SupportsKeyboardFocus() const override {
+		return true;
+	}
+	virtual FReply OnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) override;
+
+  private:
+
+	TSharedRef<SWidget> MakeButton(const FPjcWindowButton& Button, const int32 Index);
+	void Close(const int32 Index);
+
+	TWeakPtr<SWindow> Window;
+	float Width = 0.0f;
+	int32 Clicked = INDEX_NONE;
+};
+
+/**
+ * Assets of a window with their previews: name, folder (or why it is listed), type and size. Shows up to 5 rows at first,
+ * more when the window is larger. Previews are the ones saved in the files, no asset is loaded for them.
+ */
+class SPjcAssetList final : public SCompoundWidget
+{
+  public:
+
+	struct FItem
+	{
+		FAssetData Asset;
+		int64 Size = 0;
+		// in yellow in the place of the folder: "Checked out by anna"
+		FString Why;
+	};
+	using FItemPtr = TSharedPtr<FItem>;
+
+	SLATE_BEGIN_ARGS(SPjcAssetList) {}
+	SLATE_ARGUMENT(TArray<FAssetData>, Assets)
+	// one for each asset, or empty
+	SLATE_ARGUMENT(TArray<FString>, Why)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs);
+	virtual void Tick(const FGeometry& Geometry, const double Now, const float DeltaTime) override;
+
+  private:
+
+	TSharedRef<ITableRow> MakeRow(FItemPtr Item, const TSharedRef<STableViewBase>& Owner);
+
+	TArray<FItemPtr> Items;
+	TSharedPtr<FAssetThumbnailPool> Pool;
+};

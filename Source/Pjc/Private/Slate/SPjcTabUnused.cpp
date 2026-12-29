@@ -2408,25 +2408,13 @@ FReply SPjcTabUnused::OnKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyE
 TSharedRef<SWidget> SPjcTabUnused::MakeTileImage(const FPjcUnusedAssetRow& Row) {
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 	if (bThumbnails && Result.Assets.IsValidIndex(Row.Index)) {
-		if (!ThumbnailPool.IsValid()) {
-#if ENGINE_MAJOR_VERSION < 5
-			ThumbnailPool = MakeShared<FAssetThumbnailPool>(1024, true);
-#else
-			ThumbnailPool = MakeShared<FAssetThumbnailPool>(1024);
-#endif
-		}
-		// the editor's thumbnail: saved in the asset file, live on hover for assets in memory
-		const TSharedRef<FAssetThumbnail> Thumbnail = MakeShared<FAssetThumbnail>(Result.Assets[Row.Index], 256, 256, ThumbnailPool);
-		FAssetThumbnailConfig Config;
-		Config.bAllowFadeIn = false;
-		Config.bAllowHintText = false;
-		Config.ThumbnailLabel = EThumbnailLabel::NoLabel;
+		if (!ThumbnailPool.IsValid()) ThumbnailPool = PjcWidgets::MakeThumbnailPool();
 		// clang-format off
 		return SNew(SBox)
 			.WidthOverride_Lambda([this]() { return GetTileWidth() - 4.0f; })
 			.HeightOverride_Lambda([this]() { return GetTileWidth() - 4.0f; })
 			[
-				Thumbnail->MakeThumbnailWidget(Config)
+				PjcWidgets::MakeThumbnail(Result.Assets[Row.Index], ThumbnailPool)
 			];
 		// clang-format on
 	}

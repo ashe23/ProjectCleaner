@@ -9,6 +9,7 @@
 #include "Widgets/Views/SHeaderRow.h"
 #include "Widgets/SToolTip.h"
 
+class FAssetThumbnailPool;
 class FMenuBuilder;
 class SWindow;
 class SWidget;
@@ -46,6 +47,10 @@ namespace PjcWidgets
 
 	// Name, color and icon of the asset type, cached per class
 	const FAssetType& GetAssetType(const FAssetData& Asset);
+
+	// The preview of an asset as the Content Browser shows it: the one saved in its file. It fills its box
+	TSharedPtr<FAssetThumbnailPool> MakeThumbnailPool();
+	TSharedRef<SWidget> MakeThumbnail(const FAssetData& Asset, const TSharedPtr<FAssetThumbnailPool>& Pool);
 
 	// Tooltip with a bold title, the text, and optional muted lines
 	TSharedRef<SToolTip> MakeToolTip(const FString& Title, const FString& Text, const FString& More = FString {});

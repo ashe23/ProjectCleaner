@@ -3,6 +3,7 @@
 #include "Slate/PjcActions.h"
 #include "Slate/SPjcDeleteDialog.h"
 #include "Slate/SPjcDialog.h"
+#include "Slate/SPjcWindow.h"
 #include "Slate/SPjcScanBar.h"
 #include "PjcFormat.h"
 #include "PjcScanDraft.h"
@@ -119,15 +120,21 @@ namespace PjcActions
 		TArray<FName> Holders;
 		FPjcUnusedTree::GetUsedHolders(Result, Packages, Holders);
 		if (Holders.Num() > 0) {
-			TArray<FString> Names;
-			for (int32 Index = 0; Index < Holders.Num() && Index < 5; ++Index) {
-				Names.Add(FPackageName::GetShortName(Holders[Index]));
+			FPjcWindowView View;
+			View.Title = TEXT("Assets");
+			View.Icon = TEXT("Lock");
+			View.Color = TEXT("Yellow");
+			View.Heading = TEXT("Cannot delete: still used");
+			View.Text = TEXT("Remove the references in these assets first.");
+			TArray<FAssetData> HolderAssets;
+			for (const auto& Asset : Result.Assets) {
+				if (Holders.Contains(Asset.PackageName)) HolderAssets.Add(Asset);
 			}
-			const FString More = Holders.Num() > Names.Num() ? FString::Printf(TEXT(" and %d more"), Holders.Num() - Names.Num()) : FString {};
-			const FString Used = FString::Join(Names, TEXT(", ")) + More;
-			const FString Why = TEXT("Referenced by used assets: ") + Used;
-			const FString Message = Why + TEXT(".\n\nRemove these references first.");
-			PjcShim::ShowDialog(FText::FromString(TEXT("Cannot delete")), FText::FromString(Message), EAppMsgType::Ok);
+			View.Parts.Add({SNew(SPjcAssetList).Assets(HolderAssets), true});
+			View.FooterText = TEXT("Nothing was deleted");
+			FPjcWindowButton& CloseButton = View.Buttons.AddDefaulted_GetRef();
+			CloseButton.Label = TEXT("Close");
+			SPjcWindow::Show(View);
 			return false;
 		}
 
