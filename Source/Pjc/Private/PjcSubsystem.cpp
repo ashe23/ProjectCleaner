@@ -174,9 +174,7 @@ namespace
 	}
 
 	// what kept each asset last cleanup could not delete, shown by the Inspector and Assets Unused
-	TMap<FName, FString> LastCleanupKept;
-	// the part of it revision control keeps: force delete cannot remove those either
-	TSet<FName> LastCleanupBlocked;
+	TMap<FName, FPjcKept> LastCleanupKept;
 
 	// last Scan, shared by every tab
 	FPjcScanResult LastScan;
@@ -1077,10 +1075,7 @@ bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 
 	// what the last delete kept and something uses now is no failed delete anymore
 	for (auto It = LastCleanupKept.CreateIterator(); It; ++It) {
-		if (!LastScan.IsInUse(It.Key())) continue;
-
-		LastCleanupBlocked.Remove(It.Key());
-		It.RemoveCurrent();
+		if (LastScan.IsInUse(It.Key())) It.RemoveCurrent();
 	}
 
 	ScanFinished.Broadcast();
@@ -1222,24 +1217,25 @@ FString UPjcSubsystem::GetAssetHolder(const FAssetData& InAsset) {
 	TMap<FString, FString> Holders;
 	RemoveAssetsHeldOutside(Objects, &Holders);
 
-	return Holders.FindRef(Object->GetPathName());
+	const FString* Holder = Holders.Find(Object->GetPathName());
+	return Holder ? FPjcKept {EPjcKeptCause::InMemory, *Holder}.GetLogText() : FString {};
 }
 
 int32 UPjcSubsystem::ForceDeleteAssets(const TArray<FName>& PackagesIn) {
 	if (PackagesIn.Num() == 0 || !PrepareDelete()) return 0;
 
 	// force delete cannot pass revision control either: those stay kept with their reason
-	TMap<FName, FString> Blocked;
+	TMap<FName, FPjcKept> Blocked;
 	GetRevisionControlBlocks(PackagesIn, Blocked);
 	TArray<FName> Packages;
 	for (const FName Package : PackagesIn) {
 		// the last delete kept it for revision control, also when only a blocked asset uses it
-		if (LastCleanupBlocked.Contains(Package)) continue;
+		const FPjcKept* Before = LastCleanupKept.Find(Package);
+		if (Before && Before->IsVersionControl()) continue;
 
-		if (const FString* Why = Blocked.Find(Package)) {
-			UE_LOG(LogProjectCleaner, Warning, TEXT("Force delete failed, revision control: %s (%s)"), *Package.ToString(), **Why);
+		if (const FPjcKept* Why = Blocked.Find(Package)) {
+			UE_LOG(LogProjectCleaner, Warning, TEXT("Force delete failed, revision control: %s (%s)"), *Package.ToString(), *Why->GetLogText());
 			LastCleanupKept.Add(Package, *Why);
-			LastCleanupBlocked.Add(Package);
 			continue;
 		}
 		Packages.Add(Package);
@@ -1283,12 +1279,8 @@ int32 UPjcSubsystem::ForceDeleteAssets(const TArray<FName>& PackagesIn) {
 	return NumGone;
 }
 
-const TMap<FName, FString>& UPjcSubsystem::GetLastCleanupKept() {
+const TMap<FName, FPjcKept>& UPjcSubsystem::GetLastCleanupKept() {
 	return LastCleanupKept;
-}
-
-const TSet<FName>& UPjcSubsystem::GetLastCleanupBlocked() {
-	return LastCleanupBlocked;
 }
 
 FString UPjcSubsystem::GetUsageReasonText(const FPjcAssetUsage& Usage) {
@@ -1307,12 +1299,16 @@ FString UPjcSubsystem::GetUsageReasonText(const FPjcAssetUsage& Usage) {
 		case EPjcUsageReason::Dependency :
 			// placed in a level by its actor file (World Partition, One File Per Actor)
 			return (FolderIsExternal(Usage.Detail) ? TEXT("Placed in ") : TEXT("Referenced by ")) + FPackageName::GetShortName(Usage.Parent);
-		case EPjcUsageReason::FolderLabel :			return TEXT("In folder of label ") + FPackageName::GetShortName(Usage.Parent);
-		case EPjcUsageReason::CookPackaged :		return TEXT("Packaged by last cook (") + Usage.Detail + TEXT(")");
-		case EPjcUsageReason::GameplayCueNotFired : return TEXT("GameplayCue notify, never triggered (") + Usage.Detail + TEXT(")");
-		case EPjcUsageReason::Cinematic :			return Usage.Detail;
-		case EPjcUsageReason::Splash :				return TEXT("Splash content");
-		case EPjcUsageReason::EditorSource :		return TEXT("Named in editor code, ") + Usage.Detail;
+		case EPjcUsageReason::FolderLabel :	 return TEXT("In folder of label ") + FPackageName::GetShortName(Usage.Parent);
+		case EPjcUsageReason::CookPackaged : return TEXT("Packaged by last cook (") + Usage.Detail + TEXT(")");
+		case EPjcUsageReason::GameplayCueNotFired :
+			{
+				const TCHAR* Outside = Usage.bOutsideCuePaths ? TEXT(", outside the GameplayCue notify paths") : TEXT("");
+				return TEXT("GameplayCue notify, never triggered (") + Usage.Detail + Outside + TEXT(")");
+			}
+		case EPjcUsageReason::Cinematic :	 return Usage.Detail;
+		case EPjcUsageReason::Splash :		 return TEXT("Splash content");
+		case EPjcUsageReason::EditorSource : return TEXT("Named in editor code, ") + Usage.Detail;
 		case EPjcUsageReason::EngineContentOnly :
 			return TEXT("Referenced only by engine content (") + FPackageName::GetShortName(Usage.Detail) + TEXT(")");
 		case EPjcUsageReason::FolderInCode : return TEXT("Folder named in ") + Usage.Detail;
@@ -1889,8 +1885,8 @@ void UPjcSubsystem::ComputeAssetsUsed(
 	for (const auto& Notify : CueNotifies) {
 		if (Usage.Contains(Notify.Key) || PackagesMarked.Contains(Notify.Key)) continue;
 
-		const FString Outside = IsInCuePaths(Notify.Key) ? FString {} : TEXT(", outside the GameplayCue notify paths");
-		AddUsed(Notify.Key, EPjcUsageReason::GameplayCueNotFired, NAME_None, Notify.Value.ToString() + Outside);
+		FPjcAssetUsage* CueUsage = AddUsed(Notify.Key, EPjcUsageReason::GameplayCueNotFired, NAME_None, Notify.Value.ToString());
+		if (CueUsage) CueUsage->bOutsideCuePaths = !IsInCuePaths(Notify.Key);
 	}
 	FollowDependencies(false);
 	AddLocalized();
@@ -2932,7 +2928,7 @@ void UPjcSubsystem::GetFilesExternalExcluded(TArray<FString>& Files, const bool 
 
 FString UPjcSubsystem::GetFileUnreadableReason(const FString& InFile) {
 	const TUniquePtr<FArchive> Reader {IFileManager::Get().CreateFileReader(*InFile, FILEREAD_Silent)};
-	if (!Reader) return TEXT("Another program uses the file");
+	if (!Reader) return TEXT("File in use");
 
 	// Git LFS writes this text in the place of a file it did not download
 	const FTCHARToUTF8 Pointer {TEXT("version https://git-lfs")};
@@ -2940,7 +2936,7 @@ FString UPjcSubsystem::GetFileUnreadableReason(const FString& InFile) {
 	Head.SetNumZeroed(FMath::Min<int64>(Reader->TotalSize(), Pointer.Length()));
 	Reader->Serialize(Head.GetData(), Head.Num());
 	if (Head.Num() == Pointer.Length() && FMemory::Memcmp(Head.GetData(), Pointer.Get(), Head.Num()) == 0) {
-		return TEXT("Git LFS did not download the file");
+		return TEXT("Not downloaded by Git LFS");
 	}
 
 	return PjcShim::IsPackageFileNewer(InFile) ? TEXT("Saved by a newer Unreal version") : TEXT("");
@@ -3123,14 +3119,13 @@ bool UPjcSubsystem::DeleteAssets(
 	FBlueprintActionDatabase::Get();
 
 	LastCleanupKept.Reset();
-	LastCleanupBlocked.Reset();
 
 	// the engine refuses a whole batch, with a message box, when revision control blocks one asset in it
 	TArray<FName> PackagesAll;
 	for (const auto& Asset : AssetsUnused) {
 		PackagesAll.AddUnique(Asset.PackageName);
 	}
-	TMap<FName, FString> Blocked;
+	TMap<FName, FPjcKept> Blocked;
 	GetRevisionControlBlocks(PackagesAll, Blocked);
 	if (Blocked.Num() > 0) {
 		// what a blocked asset uses stays too: deleting it, also by force delete, would break the blocked asset
@@ -3144,7 +3139,7 @@ bool UPjcSubsystem::DeleteAssets(
 			for (const FName Dependency : Dependencies) {
 				if (!InSet.Contains(Dependency) || Blocked.Contains(Dependency)) continue;
 
-				Blocked.Add(Dependency, TEXT("used by ") + FPackageName::GetShortName(Current) + TEXT(", which revision control keeps"));
+				Blocked.Add(Dependency, FPjcKept {EPjcKeptCause::UsedByBlocked, Current.ToString()});
 				Stack.Add(Dependency);
 			}
 		}
@@ -3152,9 +3147,8 @@ bool UPjcSubsystem::DeleteAssets(
 			return Blocked.Contains(Asset.PackageName);
 		});
 		for (const auto& Pair : Blocked) {
-			UE_LOG(LogProjectCleaner, Warning, TEXT("Delete failed, revision control: %s (%s)"), *Pair.Key.ToString(), *Pair.Value);
+			UE_LOG(LogProjectCleaner, Warning, TEXT("Delete failed, revision control: %s (%s)"), *Pair.Key.ToString(), *Pair.Value.GetLogText());
 			LastCleanupKept.Add(Pair.Key, Pair.Value);
-			LastCleanupBlocked.Add(Pair.Key);
 		}
 	}
 
@@ -3207,6 +3201,8 @@ bool UPjcSubsystem::DeleteAssets(
 	int32 NumProgress = 0;
 	// what the batches tried: after a stop only these are looked at
 	TArray<FAssetData> AssetsTried;
+	// the user stopped the loading of a batch: this batch and the rest were not tried
+	bool bLoadCanceled = false;
 
 	while (AssetsUnused.Num() > 0) {
 		BucketFill(AssetsUnused, Bucket, BucketSize, PackagesUnused);
@@ -3214,15 +3210,19 @@ bool UPjcSubsystem::DeleteAssets(
 		if (Bucket.Num() == 0) {
 			break;
 		}
+
+		if (!BucketPrepare(Bucket, LoadedAssets, bLoadCanceled)) {
+			bErrors = true;
+			if (bLoadCanceled) {
+				UE_LOG(LogProjectCleaner, Warning, TEXT("Loading was canceled. The other assets are not deleted."));
+				break;
+			}
+			// the ones that did not load stay with their reason, the others go
+			UE_LOG(LogProjectCleaner, Warning, TEXT("Some assets did not load. They are not deleted."));
+		}
 		AssetsTried.Append(Bucket);
 
-		if (!BucketPrepare(Bucket, LoadedAssets)) {
-			bErrors = true;
-			UE_LOG(LogProjectCleaner, Error, TEXT("Failed to load some assets. Aborting."));
-			break;
-		}
-
-		NumAssetsDeleted += BucketDelete(LoadedAssets);
+		if (LoadedAssets.Num() > 0) NumAssetsDeleted += BucketDelete(LoadedAssets);
 		const FString DeletedText = PjcFormat::Count(NumAssetsDeleted);
 		const FString ProgressMsg = FString::Printf(TEXT("Deleted %s of %s"), *DeletedText, *PjcFormat::Plural(NumAssetsTotal, TEXT("asset")));
 		const int32 ProgressWork = FMath::Min(Bucket.Num(), NumAssetsTotal - NumProgress);
@@ -3248,7 +3248,7 @@ bool UPjcSubsystem::DeleteAssets(
 	}
 
 	// stopped: what was not tried stays as it is
-	const TArray<FAssetData> AssetsDone = Progress && Progress->bStopped ? AssetsTried : AssetsToDelete;
+	const TArray<FAssetData> AssetsDone = bLoadCanceled || (Progress && Progress->bStopped) ? AssetsTried : AssetsToDelete;
 
 	// packages left empty by this deletion only: registry "empty" list also holds packages of other loaded assets
 	const TSet<FName> EmptyPackages = PjcShim::GetCachedEmptyPackages();
@@ -3282,8 +3282,20 @@ bool UPjcSubsystem::DeleteAssets(
 		}
 		else {
 			UE_LOG(LogProjectCleaner, Warning, TEXT("Delete failed: %s"), *PjcShim::GetObjectPathString(Asset));
-			LastCleanupKept.Add(Asset.PackageName, TEXT("could not be loaded"));
+			LastCleanupKept.Add(Asset.PackageName, FPjcKept {EPjcKeptCause::LoadFailed});
 			++NumNotLoaded;
+		}
+	}
+
+	if (bLoadCanceled) {
+		TSet<FName> Tried;
+		for (const auto& Asset : AssetsTried) {
+			Tried.Add(Asset.PackageName);
+		}
+		for (const auto& Asset : AssetsToDelete) {
+			if (Tried.Contains(Asset.PackageName) || !FPackageName::DoesPackageExist(Asset.PackageName.ToString())) continue;
+
+			LastCleanupKept.Add(Asset.PackageName, FPjcKept {EPjcKeptCause::NotTried});
 		}
 	}
 
@@ -3293,9 +3305,9 @@ bool UPjcSubsystem::DeleteAssets(
 	RemoveAssetsHeldOutside(HeldByEachOther, &Holders);
 	for (const UObject* Asset : AssetsRemaining) {
 		const FString* Holder = Holders.Find(Asset->GetPathName());
-		const FString HeldBy = Holder ? *Holder : GetKeptReason(Asset->GetOutermost()->GetFName());
+		const FPjcKept HeldBy = Holder ? FPjcKept {EPjcKeptCause::InMemory, *Holder} : GetKeptReason(Asset->GetOutermost()->GetFName());
 		// the line CI scripts and polygon read: keep its start as it is
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Delete failed, still referenced: %s (%s)"), *Asset->GetPathName(), *HeldBy);
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Delete failed, still referenced: %s (%s)"), *Asset->GetPathName(), *HeldBy.GetLogText());
 		LastCleanupKept.Add(Asset->GetOutermost()->GetFName(), HeldBy);
 	}
 	int32 NumAssetsRemaining = 0;
@@ -3308,7 +3320,7 @@ bool UPjcSubsystem::DeleteAssets(
 		= FString::Printf(TEXT("Deleted %s of %s"), *PjcFormat::Count(NumAssetsDeleted), *PjcFormat::Plural(NumAssetsTotal, TEXT("asset")));
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
-	if (bErrors) {
+	if (bErrors && !bLoadCanceled) {
 		UE_LOG(LogProjectCleaner, Error, TEXT("Some assets could not be deleted. See the Output Log."));
 	}
 
@@ -3367,7 +3379,7 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FSt
 			else {
 				const TCHAR* Why = State->IsCheckedOutOther() ? TEXT("checked out by someone else")
 					: !State->IsCurrent()					  ? TEXT("not at the latest revision")
-															  : TEXT("revision control does not allow the delete");
+															  : TEXT("blocked by version control");
 				UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), **File, Why);
 				if (OutKept) OutKept->Add(*File, Why);
 			}
@@ -3398,7 +3410,7 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FSt
 				ToDisk.Add(ToMarkForDelete[Index]);
 			}
 			else {
-				const TCHAR* Why = TEXT("revision control refused the delete");
+				const TCHAR* Why = TEXT("blocked by version control");
 				UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), *ToMarkForDelete[Index], Why);
 				if (OutKept) OutKept->Add(ToMarkForDelete[Index], Why);
 			}
@@ -3536,7 +3548,7 @@ bool UPjcSubsystem::DeleteFilesExternal(const bool bShowSlowTask, const bool bSh
 
 	const FString DeletedText = PjcFormat::Count(NumFilesDeleted);
 	FString Msg = FString::Printf(TEXT("Deleted %s of %s external files"), *DeletedText, *PjcFormat::Count(NumFilesTotal));
-	if (Kept.Num() > 0) Msg += FString::Printf(TEXT(", %s kept by revision control"), *PjcFormat::Count(Kept.Num()));
+	if (Kept.Num() > 0) Msg += FString::Printf(TEXT(", %s kept by version control"), *PjcFormat::Count(Kept.Num()));
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
@@ -3587,7 +3599,7 @@ bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bS
 
 	const FString DeletedText = PjcFormat::Count(NumFilesDeleted);
 	FString Msg = FString::Printf(TEXT("Deleted %s of %s corrupted files"), *DeletedText, *PjcFormat::Count(NumFilesTotal));
-	if (Kept.Num() > 0) Msg += FString::Printf(TEXT(", %s kept by revision control"), *PjcFormat::Count(Kept.Num()));
+	if (Kept.Num() > 0) Msg += FString::Printf(TEXT(", %s kept by version control"), *PjcFormat::Count(Kept.Num()));
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
@@ -3849,9 +3861,9 @@ bool UPjcSubsystem::AddCoreRedirects(const TArray<UObjectRedirector*>& Redirecto
 
 FString UPjcSubsystem::RepointRedirector(const FAssetData& Redirector, const FAssetData& Target) {
 	UObjectRedirector* Object = Cast<UObjectRedirector>(Redirector.GetAsset());
-	if (!Object) return TEXT("The redirector could not be loaded");
+	if (!Object) return TEXT("Loading the redirector failed");
 	UObject* TargetObject = Target.GetAsset();
-	if (!TargetObject || Cast<UObjectRedirector>(TargetObject)) return TEXT("The asset could not be loaded");
+	if (!TargetObject || Cast<UObjectRedirector>(TargetObject)) return TEXT("Loading the asset failed");
 
 	UPackage* Package = Object->GetOutermost();
 	FString Filename;
@@ -3860,11 +3872,11 @@ FString UPjcSubsystem::RepointRedirector(const FAssetData& Redirector, const FAs
 	if (ISourceControlModule::Get().IsEnabled()) {
 		FEditorFileUtils::CheckoutPackages({Package}, nullptr, false);
 	}
-	if (IFileManager::Get().IsReadOnly(*Filename)) return TEXT("Its file is read-only (not checked out)");
+	if (IFileManager::Get().IsReadOnly(*Filename)) return TEXT("File is read-only");
 
 	Object->DestinationObject = TargetObject;
 	Package->MarkPackageDirty();
-	if (!UEditorLoadingAndSavingUtils::SavePackages({Package}, false)) return TEXT("Saving it failed. See the Output Log");
+	if (!UEditorLoadingAndSavingUtils::SavePackages({Package}, false)) return TEXT("Saving failed");
 	IAssetRegistry& AssetRegistry = GetModuleAssetRegistry().Get();
 	AssetRegistry.ScanFilesSynchronous({Filename}, true);
 	PjcShim::RegisterRedirection(Object, TargetObject->GetPathName());
@@ -3880,7 +3892,7 @@ FString UPjcSubsystem::RepointRedirector(const FAssetData& Redirector, const FAs
 	}
 	FText Error;
 	if (Loaded.Num() > 0 && !UPackageTools::ReloadPackages(Loaded, Error, EReloadPackagesInteractionMode::AssumePositive)) {
-		return Error.IsEmpty() ? FString {TEXT("The assets that use it could not be loaded again")} : Error.ToString();
+		return Error.IsEmpty() ? FString {TEXT("Loading the assets that use it failed")} : Error.ToString();
 	}
 	return FString {};
 }
@@ -3903,7 +3915,7 @@ UClass* UPjcSubsystem::GetRedirectorTargetClass(const FAssetData& Redirector) {
 	return nullptr;
 }
 
-void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap<FName, FString>& OutBlocked, const bool bForSave) {
+void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap<FName, FPjcKept>& OutBlocked, const bool bForSave) {
 	OutBlocked.Reset();
 	if (Packages.Num() == 0 || !PjcRevisionControlReady()) return;
 
@@ -3946,15 +3958,10 @@ void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap
 				User.TrimEndInline();
 			}
 			Who = FString::Join(Users, TEXT(", "));
-			OutBlocked.Add(*Package, Who.IsEmpty() ? TEXT("checked out by someone else") : TEXT("checked out by ") + Who);
-		}
-		else if (!State->IsCurrent()) {
-			OutBlocked.Add(*Package, TEXT("not at the latest revision"));
+			OutBlocked.Add(*Package, FPjcKept {EPjcKeptCause::CheckedOut, Who});
 		}
 		else {
-			OutBlocked.Add(
-				*Package, bForSave ? TEXT("revision control does not allow the checkout") : TEXT("revision control does not allow the delete")
-			);
+			OutBlocked.Add(*Package, FPjcKept {State->IsCurrent() ? EPjcKeptCause::Blocked : EPjcKeptCause::NotLatest});
 		}
 	}
 }
@@ -4034,7 +4041,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 	// every referencer must be known before a redirector goes
 	if (AssetRegistry.IsLoadingAssets()) {
 		for (const auto& Redirector : InRedirectors) {
-			Keep(Redirector.PackageName, TEXT("Asset Registry is still loading"), TEXT("Fix again when it has finished"));
+			Keep(Redirector.PackageName, TEXT("Assets are still loading"), TEXT("Wait, then fix again"));
 		}
 		return Result;
 	}
@@ -4079,7 +4086,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		else {
 			const FString CaseMismatch = GetCaseMismatch(Redirector.PackageName);
 			if (CaseMismatch.IsEmpty()) {
-				Keep(Redirector.PackageName, TEXT("Could not be loaded"), TEXT("See the Output Log"));
+				Keep(Redirector.PackageName, TEXT("Loading failed"), TEXT("See Output Log"));
 			}
 			else {
 				Keep(Redirector.PackageName, CaseMismatch, TEXT("Rename the asset back, or the file to match"));
@@ -4096,7 +4103,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 			for (const UObjectRedirector* Object : ToRedirect) {
 				Keep(
 					Object->GetOutermost()->GetFName(),
-					TEXT("Its redirect could not be written to Config/DefaultEngine.ini"),
+					TEXT("Saving DefaultEngine.ini failed"),
 					TEXT("Close programs that use this file, then fix again")
 				);
 			}
@@ -4157,7 +4164,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 	}
 
 	// referencers revision control does not let the editor check out stay as they are: no engine message box, a reason each
-	TMap<FName, FString> Blocked;
+	TMap<FName, FPjcKept> Blocked;
 	GetRevisionControlBlocks(ReferencerNames.Array(), Blocked, true);
 
 	// an asset that also uses a broken redirector stays as it is: a save would empty that reference for good
@@ -4197,9 +4204,10 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 	int32 NumLoaded = 0;
 	TSet<FString> Worlds;
 	for (const FName& ReferencerName : ReferencerNames) {
-		if (const FString* Why = Blocked.Find(ReferencerName)) {
-			UE_LOG(LogProjectCleaner, Warning, TEXT("Not resaved, revision control: %s (%s)"), *ReferencerName.ToString(), **Why);
-			Result.NotResaved.Add(ReferencerName, *Why);
+		if (const FPjcKept* BlockedBy = Blocked.Find(ReferencerName)) {
+			const FString Why = BlockedBy->GetLogText();
+			UE_LOG(LogProjectCleaner, Warning, TEXT("Not resaved, revision control: %s (%s)"), *ReferencerName.ToString(), *Why);
+			Result.NotResaved.Add(ReferencerName, Why);
 			continue;
 		}
 		if (Result.NotResaved.Contains(ReferencerName)) continue;
@@ -4213,7 +4221,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 			NumLoaded += Package ? 1 : 0;
 		}
 		if (!Package) {
-			Result.NotResaved.Add(ReferencerName, TEXT("could not be loaded"));
+			Result.NotResaved.Add(ReferencerName, TEXT("loading failed"));
 			continue;
 		}
 		if (Package->HasAnyPackageFlags(PKG_CompiledIn)) continue;
@@ -4249,12 +4257,12 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 	for (int32 Index = 0; Index < PackagesToSave.Num(); ++Index) {
 		UPackage* Package = PackagesToSave[Index];
 		if (IFileManager::Get().IsReadOnly(*PackageFiles[Index])) {
-			Result.NotResaved.Add(Package->GetFName(), TEXT("file is read-only (not checked out)"));
+			Result.NotResaved.Add(Package->GetFName(), TEXT("file is read-only"));
 			ReadOnly.Add(Package->GetFName());
 			continue;
 		}
 		if (!UEditorLoadingAndSavingUtils::SavePackages({Package}, false)) {
-			Result.NotResaved.Add(Package->GetFName(), TEXT("save failed, see Output Log"));
+			Result.NotResaved.Add(Package->GetFName(), TEXT("saving failed"));
 			continue;
 		}
 		++Result.NumResaved;
@@ -4303,7 +4311,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 			const TCHAR* Hint = bRevisionControl ? TEXT("Sync to latest or wait until it is checked in, then fix again")
 				: bReadOnly						 ? TEXT("Check it out, then fix again")
 				: bBroken						 ? TEXT("Repair the broken redirector, then fix again")
-												 : TEXT("See the Output Log");
+												 : TEXT("See Output Log");
 			Keep(PackageName, Why, Hint);
 			if (bRevisionControl) Result.KeptRevisionControl.Add(PackageName);
 		}
@@ -4350,7 +4358,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		Left.Reset();
 		AssetRegistry.GetAssetsByPackageName(PackageName, Left);
 		if (PjcShim::DoesPackageExist(PackageName.ToString(), nullptr) || Left.Num() > 0) {
-			Keep(PackageName, TEXT("Could not be deleted"), TEXT("See the Output Log"));
+			Keep(PackageName, TEXT("Reason unknown"), TEXT("See Output Log"));
 		}
 		else {
 			Result.Deleted.Add(PackageName);
@@ -5643,7 +5651,7 @@ int32 UPjcSubsystem::DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Asset
 	return NumDeleted;
 }
 
-FString UPjcSubsystem::GetKeptReason(const FName& PackageName) {
+FPjcKept UPjcSubsystem::GetKeptReason(const FName& PackageName) {
 	// nothing live holds it: a saved asset that stays references it
 	TArray<FName> Referencers;
 	GetModuleAssetRegistry().Get().GetReferencers(PackageName, Referencers);
@@ -5651,9 +5659,9 @@ FString UPjcSubsystem::GetKeptReason(const FName& PackageName) {
 		if (Referencer == PackageName || !PathIsInsideProject(Referencer.ToString())) continue;
 		if (!FPackageName::DoesPackageExist(Referencer.ToString())) continue;
 
-		return TEXT("referenced by ") + Referencer.ToString();
+		return FPjcKept {EPjcKeptCause::Referenced, Referencer.ToString()};
 	}
-	return TEXT("the editor refused to delete it, see the Output Log");
+	return FPjcKept {EPjcKeptCause::Unknown};
 }
 
 void UPjcSubsystem::RemoveAssetsHeldOutside(TArray<UObject*>& Assets, TMap<FString, FString>* OutHolders) {
@@ -5688,7 +5696,7 @@ void UPjcSubsystem::RemoveAssetsHeldOutside(TArray<UObject*>& Assets, TMap<FStri
 			if (Holders.Num() == 0) continue;
 
 			if (OutHolders) {
-				OutHolders->Add(Assets[i]->GetPathName(), TEXT("in memory by ") + Holders[0]->GetFullName());
+				OutHolders->Add(Assets[i]->GetPathName(), Holders[0]->GetFullName());
 			}
 			Assets.RemoveAt(i);
 			bChanged = true;
@@ -5730,7 +5738,8 @@ bool UPjcSubsystem::FolderLabelIsPackaged(const UPrimaryAssetLabel& Label) {
 	return PjcShim::IsCookRuleAlways(LabelRule != EPrimaryAssetCookRule::Unknown ? LabelRule : TypeRule);
 }
 
-bool UPjcSubsystem::BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObject*>& LoadedAssets) {
+bool UPjcSubsystem::BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObject*>& LoadedAssets, bool& bOutCanceled) {
+	bOutCanceled = false;
 	TArray<FString> ObjectPaths;
 	ObjectPaths.Reserve(Bucket.Num());
 
@@ -5751,7 +5760,7 @@ bool UPjcSubsystem::BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObje
 	if (ObjectPaths.Num() == 0) return true;
 
 	// unused redirector must delete itself, following it would load (and delete) its target
-	const bool bLoaded = PjcShim::LoadAssetsIfNeeded(ObjectPaths, LoadedAssets, false, false);
+	const bool bLoaded = PjcShim::LoadAssetsIfNeeded(ObjectPaths, LoadedAssets, false, false, &bOutCanceled);
 
 	// async compilation started by loading (meshes, textures, animations, Niagara) holds assets, engine refuses to delete them
 	PjcShim::FinishAssetCompilation();

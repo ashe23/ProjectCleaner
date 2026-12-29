@@ -55,9 +55,8 @@ namespace
 	void PjcIssueCauseInfo(const EPjcFailedCause Cause, FString& OutName, FString& OutToolTip, FName& OutColor) {
 		switch (Cause) {
 			case EPjcFailedCause::VersionControl :
-				OutName = TEXT("Revision control");
-				OutToolTip
-					= TEXT("Checked out by someone else, not at the latest revision, or used by such an asset. Force delete cannot remove them.");
+				OutName = TEXT("Version control");
+				OutToolTip = TEXT("Blocked by version control. Force delete cannot remove them.");
 				OutColor = TEXT("ProjectCleaner.Color.Yellow");
 				break;
 			case EPjcFailedCause::Referenced :
@@ -66,52 +65,33 @@ namespace
 				OutColor = TEXT("ProjectCleaner.Color.Link");
 				break;
 			case EPjcFailedCause::Memory :
-				OutName = TEXT("Held in memory");
+				OutName = TEXT("In use by the editor");
 				OutToolTip = TEXT("Still in use by the editor. Force delete clears these references.");
 				OutColor = TEXT("ProjectCleaner.Color.Red");
 				break;
+			case EPjcFailedCause::NotTried :
+				OutName = TEXT("Not tried");
+				OutToolTip = TEXT("The cleanup ended before these assets. Clean again.");
+				OutColor = TEXT("ProjectCleaner.Color.Gray");
+				break;
 			default :
 				OutName = TEXT("Other");
-				OutToolTip = TEXT("Not deleted by the editor. See the Output Log.");
+				OutToolTip = TEXT("Reason unknown. See Output Log.");
 				OutColor = TEXT("ProjectCleaner.Color.Gray");
 				break;
 		}
 	}
 
-	// Why the last delete kept an asset, for the Delete failed list: the cause (its filter), the reason and what to do
-	EPjcFailedCause PjcIssueFailedCause(const FName Package, const FString& Holder, FString& OutReason, FString& OutToDo) {
-		OutReason = Holder.Left(1).ToUpper() + Holder.Mid(1);
-		if (UPjcSubsystem::GetLastCleanupBlocked().Contains(Package)) {
-			if (Holder.StartsWith(TEXT("checked out"))) {
-				OutToDo = TEXT("Wait until it is checked in, then clean again");
-			}
-			else if (Holder.StartsWith(TEXT("not at the latest"))) {
-				OutToDo = TEXT("Sync to latest revision, then clean again");
-			}
-			else if (Holder.StartsWith(TEXT("used by "))) {
-				// "used by SM_Ramp, which revision control keeps"
-				FString User = Holder.Mid(8);
-				int32 Comma = INDEX_NONE;
-				if (User.FindChar(TEXT(','), Comma)) User = User.Left(Comma);
-				OutToDo = TEXT("Deleted together with ") + User;
-			}
-			else {
-				OutToDo = TEXT("Check its state in revision control");
-			}
-			return EPjcFailedCause::VersionControl;
+	// Filter of the Delete failed list that a cause belongs to
+	EPjcFailedCause PjcIssueFailedCause(const FPjcKept& Kept) {
+		if (Kept.IsVersionControl()) return EPjcFailedCause::VersionControl;
+
+		switch (Kept.Cause) {
+			case EPjcKeptCause::Referenced : return EPjcFailedCause::Referenced;
+			case EPjcKeptCause::InMemory :	 return EPjcFailedCause::Memory;
+			case EPjcKeptCause::NotTried :	 return EPjcFailedCause::NotTried;
+			default :						 return EPjcFailedCause::Other;
 		}
-		if (Holder.StartsWith(TEXT("referenced by "))) {
-			OutToDo = TEXT("Inspect what references it, or use Force delete");
-			return EPjcFailedCause::Referenced;
-		}
-		if (Holder.StartsWith(TEXT("could not")) || Holder.StartsWith(TEXT("the editor refused"))) {
-			OutToDo = TEXT("See the Output Log, or use Force delete");
-			return EPjcFailedCause::Other;
-		}
-		// "in memory by <object>" from the delete, else what holds it
-		OutReason = (Holder.StartsWith(TEXT("in memory by ")) ? TEXT("Held ") : TEXT("Held by ")) + Holder;
-		OutToDo = TEXT("Close editors that use it and clean again, or use Force delete");
-		return EPjcFailedCause::Memory;
 	}
 	const FName PjcIssueColCheck {TEXT("Check")};
 
@@ -191,7 +171,7 @@ namespace
 				return SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
 					[
 						SNew(SCheckBox)
-						.Style(&PjcShim::GetCheckBoxStyle())
+						.Style(&PjcShim::GetCheckBoxStyle()).Cursor(EMouseCursor::Hand)
 						.IsChecked_Lambda([this]() { return IsSelected() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 						.OnCheckStateChanged_Lambda([this](ECheckBoxState) {
 							const TSharedPtr<ITypedTableView<TSharedPtr<FPjcIssueRow>>> Table = OwnerTablePtr.Pin();
@@ -303,7 +283,7 @@ namespace
 			RootUsage = Result.Usage.Find(Root);
 		}
 		const bool bCue = RootUsage && RootUsage->Reason == EPjcUsageReason::GameplayCueNotFired;
-		const bool bOutside = bCue && RootUsage->Detail.Contains(TEXT("outside"));
+		const bool bOutside = bCue && RootUsage->bOutsideCuePaths;
 		const bool bEngine = RootUsage && RootUsage->Reason == EPjcUsageReason::EngineContentOnly;
 		const bool bFolder = RootUsage && RootUsage->Reason == EPjcUsageReason::FolderInCode;
 		const EPjcUsageReason Reason = bCue || bEngine || bFolder ? RootUsage->Reason : EPjcUsageReason::CookPackaged;
@@ -321,11 +301,7 @@ namespace
 			TEXT("The game may build tags at runtime.");
 		// clang-format on
 		const TCHAR* OutsideTip = TEXT("GameplayCue notify outside the cue notify paths. GameplayCue manager does not load it.");
-		FString Detail = RootUsage ? RootUsage->Detail : FString {};
-		int32 Comma = INDEX_NONE;
-		if (bCue && Detail.FindChar(TEXT(','), Comma)) {
-			Detail.LeftInline(Comma);
-		}
+		const FString Detail = RootUsage ? RootUsage->Detail : FString {};
 		if (bEngine) {
 			OutReason = PjcIssueReviewName(Reason);
 			OutDetail = TEXT("Referenced by ") + FPackageName::GetShortName(Detail);
@@ -520,6 +496,7 @@ int32 SPjcTabIssues::GetCount(const EPjcIssueCategory InCategory) const {
 void SPjcTabIssues::RebuildRows() {
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 	AllRows.Reset();
+	SelectedRows.Reset();
 
 	const auto AddFile = [this](const FString& File) -> FPjcIssueRow& {
 		const FRowPtr Row = MakeShared<FPjcIssueRow>();
@@ -583,15 +560,15 @@ void SPjcTabIssues::RebuildRows() {
 		case EPjcIssueCategory::Failed :
 			{
 				FailedCauses.Reset();
-				const TMap<FName, FString>& Kept = UPjcSubsystem::GetLastCleanupKept();
+				const TMap<FName, FPjcKept>& Kept = UPjcSubsystem::GetLastCleanupKept();
 				for (int32 Index = 0; Index < Result.Assets.Num() && Kept.Num() > 0; ++Index) {
 					const FAssetData& Asset = Result.Assets[Index];
-					const FString* Holder = Kept.Find(Asset.PackageName);
-					if (!Holder) continue;
+					const FPjcKept* Why = Kept.Find(Asset.PackageName);
+					if (!Why) continue;
 
-					FString Reason;
-					FString ToDo;
-					const EPjcFailedCause Cause = PjcIssueFailedCause(Asset.PackageName, *Holder, Reason, ToDo);
+					const FString Reason = Why->GetText();
+					const FString ToDo = Why->GetToDo();
+					const EPjcFailedCause Cause = PjcIssueFailedCause(*Why);
 					FailedCauses.FindOrAdd(Cause)++;
 					if (Filters.Num() > 0 && !Filters.Contains(PjcIssueKey(Cause))) continue;
 
@@ -608,10 +585,13 @@ void SPjcTabIssues::RebuildRows() {
 					Row->Sub = PjcWidgets::GetAssetType(Asset).Label + TEXT(" \u00B7 ") + Asset.PackagePath.ToString().Mid(1);
 					Row->Reason = CauseName;
 					Row->Cause = Cause;
+					Row->bCanForceDelete = Why->CanForceDelete();
 					Row->Size = Result.GetSize(Asset.PackageName);
 					Row->Cells = {Reason, ToDo, PjcFormat::Size(Row->Size)};
 					Row->CellColors = {Color, TEXT("ProjectCleaner.Color.Gray"), NAME_None};
-					Row->ToolTip = Row->Id + TEXT("\n") + Reason + TEXT("\n") + ToDo;
+					// what holds it, with its full path
+					const FString Holder = Why->Holder.IsEmpty() || Why->Cause == EPjcKeptCause::CheckedOut ? FString {} : TEXT("\n") + Why->Holder;
+					Row->ToolTip = Row->Id + TEXT("\n") + Reason + Holder + TEXT("\n") + ToDo;
 					AllRows.Add(Row);
 				}
 				AllRows.Sort([](const FRowPtr& A, const FRowPtr& B) {
@@ -636,7 +616,7 @@ void SPjcTabIssues::RebuildRows() {
 				if (const FString* Kept = FixKept.Find(Info.Asset.PackageName)) {
 					// revision control: a fix again works only after the checkout ends or the latest is synced
 					const bool bBlocked = FixKeptRevisionControl.Contains(Info.Asset.PackageName);
-					Row->Tag = bBlocked ? TEXT("BLOCKED: REVISION CONTROL") : TEXT("FIX FAILED");
+					Row->Tag = bBlocked ? TEXT("BLOCKED") : TEXT("FIX FAILED");
 					Row->TagColor = bBlocked ? TEXT("ProjectCleaner.Color.Yellow") : TEXT("ProjectCleaner.Color.Red");
 					const FString* Hint = FixKeptHints.Find(Info.Asset.PackageName);
 					Row->TagToolTip = Hint && !Hint->IsEmpty() ? *Kept + TEXT("\n\u2192 ") + *Hint : *Kept;
@@ -710,7 +690,7 @@ void SPjcTabIssues::RebuildRows() {
 			for (const auto& File : Result.FilesCorrupted) {
 				FPjcIssueRow& Row = AddFile(File);
 				Row.Sub = FPaths::GetPath(PjcIssueRelative(File));
-				Row.Cells = {PjcFormat::Size(Row.Size), TEXT("Asset Registry cannot read it")};
+				Row.Cells = {PjcFormat::Size(Row.Size), TEXT("Unreadable")};
 				Row.CellColors = {NAME_None, TEXT("ProjectCleaner.Color.Gray")};
 			}
 			break;
@@ -808,7 +788,7 @@ void SPjcTabIssues::RebuildList() {
 		.HAlignCell(HAlign_Center)
 		[
 			SNew(SCheckBox)
-			.Style(&PjcShim::GetCheckBoxStyle())
+			.Style(&PjcShim::GetCheckBoxStyle()).Cursor(EMouseCursor::Hand)
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Select all, or none"))))
 			.IsChecked_Lambda([this]() {
 				const int32 NumSelected = ListView.IsValid() ? ListView->GetNumItemsSelected() : 0;
@@ -858,6 +838,7 @@ void SPjcTabIssues::RebuildList() {
 	.ListItemsSource(&Rows)
 	.SelectionMode(ESelectionMode::Multi)
 	.HeaderRow(Header)
+	.OnSelectionChanged_Lambda([this](FRowPtr, ESelectInfo::Type) { UpdateSelected(); })
 	.OnContextMenuOpening(this, &SPjcTabIssues::OnContextMenu)
 	.OnKeyDownHandler(this, &SPjcTabIssues::OnListKeyDown)
 	.OnGenerateRow_Lambda([Ids, Mono, Right](FRowPtr Row, const TSharedRef<STableViewBase>& Table) -> TSharedRef<ITableRow> {
@@ -865,6 +846,7 @@ void SPjcTabIssues::RebuildList() {
 	});
 	// clang-format on
 
+	UpdateSelected();
 	ShowList();
 }
 
@@ -947,6 +929,7 @@ void SPjcTabIssues::ApplyFilter() {
 	if (ListView.IsValid()) {
 		ListView->RequestListRefresh();
 	}
+	UpdateSelected();
 	ShowList();
 }
 
@@ -1011,6 +994,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeCategories() {
 #endif
 			.ButtonStyle(&FPjcStyles::Get().GetWidgetStyle<FButtonStyle>("ProjectCleaner.Button.Row"))
 			.ContentPadding(FMargin {0.0f})
+			.Cursor(EMouseCursor::Hand)
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(Entry.ToolTip)))
 			.OnClicked_Lambda([this, EntryCategory]() {
 				ShowCategory(EntryCategory);
@@ -1152,6 +1136,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
 			.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
+			.Cursor(EMouseCursor::Hand)
 			.ToolTip(PjcWidgets::MakeActionToolTip(ToolTip, Enabled, Why))
 			.Visibility_Lambda([Visible]() { return Visible(); })
 			.IsEnabled_Lambda([Enabled]() { return Enabled(); })
@@ -1175,6 +1160,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
 			.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
+			.Cursor(EMouseCursor::Hand)
 			.ToolTip(PjcWidgets::MakeActionToolTip(ToolTip, Enabled, Why))
 			.Visibility_Lambda([Visible]() { return Visible(); })
 			.IsEnabled_Lambda([Enabled]() { return Enabled(); })
@@ -1262,8 +1248,9 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 				.ForegroundColor(FSlateColor::UseForeground())
 #endif
 				.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
+				.Cursor(EMouseCursor::Hand)
 				.ToolTip(PjcWidgets::MakeToolTip(
-					TEXT("Force delete"), PjcActions::GetForceDeleteWarning(), TEXT("Not for assets that revision control keeps.")
+					TEXT("Force delete"), PjcActions::GetForceDeleteWarning(), TEXT("Not for assets that version control keeps.")
 				))
 				.Visibility_Lambda(Is(EPjcIssueCategory::Failed))
 				.IsEnabled_Lambda([this]() { return CanForceDelete(GetSelected()); })
@@ -1298,6 +1285,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 #endif
 				.ButtonColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Accent"))
 				.ContentPadding(FMargin {8.0f, 1.0f, 10.0f, 1.0f})
+				.Cursor(EMouseCursor::Hand)
 				.ToolTip(PjcWidgets::MakeActionToolTip(TEXT("Fixes the selected redirectors"), CanFixSelected, TEXT("Select redirectors that can be fixed first")))
 				.Visibility_Lambda(Is(EPjcIssueCategory::Redirectors))
 				.IsEnabled_Lambda(CanFixSelected)
@@ -1336,6 +1324,7 @@ TSharedRef<SWidget> SPjcTabIssues::MakeToolbar() {
 			+ SWrapBox::Slot().VAlign(VAlign_Center)
 			[
 				SNew(SComboButton)
+				.Cursor(EMouseCursor::Hand)
 				.ComboButtonStyle(&PjcShim::GetComboButtonStyle())
 #if ENGINE_MAJOR_VERSION < 5
 				.ForegroundColor(FSlateColor::UseForeground())
@@ -1409,16 +1398,13 @@ FText SPjcTabIssues::GetDescription() const {
 	return FText::GetEmpty();
 }
 
-TArray<SPjcTabIssues::FRowPtr> SPjcTabIssues::GetSelected() const {
-	TArray<FRowPtr> Selected;
-	if (!ListView.IsValid()) return Selected;
+void SPjcTabIssues::UpdateSelected() {
+	SelectedRows.Reset();
+	if (!ListView.IsValid() || ListView->GetNumItemsSelected() == 0) return;
 
 	for (const auto& Row : Rows) {
-		if (ListView->IsItemSelected(Row)) {
-			Selected.Add(Row);
-		}
+		if (ListView->IsItemSelected(Row)) SelectedRows.Add(Row);
 	}
-	return Selected;
 }
 
 FText SPjcTabIssues::GetSelectionText() const {
@@ -1452,7 +1438,7 @@ FText SPjcTabIssues::GetSelectionText() const {
 void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 	if (Indices.Num() == 0) return;
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) {
-		UPjcSubsystem::ShowNotification(TEXT("Asset Registry is still loading. Fix again when it has finished"), SNotificationItem::CS_Fail, 4.0f);
+		UPjcSubsystem::ShowNotification(TEXT("Assets are still loading. Wait, then fix again"), SNotificationItem::CS_Fail, 4.0f);
 		return;
 	}
 
@@ -1990,7 +1976,7 @@ void SPjcTabIssues::RebuildFilters() {
 			FilterPills->AddPill(Pill);
 		};
 		if (Category == EPjcIssueCategory::Corrupted) {
-			const TCHAR* KeptTip = TEXT("Not broken: Git LFS did not download them, a newer Unreal version saved them, or another program uses them");
+			const TCHAR* KeptTip = TEXT("Not broken, but not readable here");
 			AddMode(false, TEXT("Broken"), TEXT("The engine cannot read them"), TEXT("ProjectCleaner.Color.Red"), Result.FilesCorrupted.Num());
 			AddMode(true, TEXT("Kept"), KeptTip, TEXT("ProjectCleaner.Color.Ok"), Result.FilesCorruptedKept.Num());
 			return;
@@ -2100,7 +2086,7 @@ TSharedPtr<SWidget> SPjcTabIssues::OnContextMenu() {
 				Menu,
 				EPjcMenuIcon::Delete,
 				TEXT("Force delete\u2026"),
-				TEXT("Uses the engine's Force Delete. Not for assets that revision control keeps"),
+				TEXT("Uses the engine's Force Delete. Not for assets that version control keeps"),
 				CanForceDelete(Selected),
 				[this]() {
 					ForceDeleteRows(GetSelected());
@@ -2183,14 +2169,14 @@ FReply SPjcTabIssues::OnListKeyDown(const FGeometry& Geometry, const FKeyEvent& 
 
 bool SPjcTabIssues::CanForceDelete(const TArray<FRowPtr>& InRows) {
 	return InRows.ContainsByPredicate([](const FRowPtr& Row) {
-		return Row->Cause != EPjcFailedCause::VersionControl;
+		return Row->bCanForceDelete;
 	});
 }
 
 void SPjcTabIssues::ForceDeleteRows(const TArray<FRowPtr>& InRows) {
 	TArray<FName> Packages;
 	for (const auto& Row : InRows) {
-		if (Row->Cause != EPjcFailedCause::VersionControl) Packages.Add(Row->Package);
+		if (Row->bCanForceDelete) Packages.Add(Row->Package);
 	}
 	// asks first, then scans again: the list is rebuilt
 	if (Packages.Num() > 0) PjcActions::ForceDelete(Packages, true, true);
@@ -2239,7 +2225,7 @@ void SPjcTabIssues::DeleteRows(const TArray<FRowPtr>& InRows) {
 		// the rest wait for revision control: checked out by someone else or not at the latest revision
 		PjcActions::ShowWarning(
 			FString::Printf(
-				TEXT("Deleted %s of %s. %s kept by revision control. Sync to latest or wait until they are checked in"),
+				TEXT("Deleted %s of %s. %s kept by version control. Sync to latest or wait until they are checked in"),
 				*PjcFormat::Count(NumDeleted),
 				*What,
 				*PjcFormat::Count(Kept.Num())

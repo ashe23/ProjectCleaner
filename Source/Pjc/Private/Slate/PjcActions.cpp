@@ -156,15 +156,15 @@ namespace PjcActions
 
 		// what the last delete could not remove
 		TArray<FString> Held;
-		const TMap<FName, FString>& Kept = UPjcSubsystem::GetLastCleanupKept();
+		const TMap<FName, FPjcKept>& Kept = UPjcSubsystem::GetLastCleanupKept();
 		for (const auto& Asset : Selected) {
-			if (const FString* Holder = Kept.Find(Asset.PackageName)) {
-				Held.Add(*Holder);
+			if (const FPjcKept* Why = Kept.Find(Asset.PackageName)) {
+				Held.Add(Why->GetText());
 			}
 		}
 		for (const auto& Asset : With) {
-			if (const FString* Holder = Kept.Find(Asset.PackageName)) {
-				Held.Add(*Holder);
+			if (const FPjcKept* Why = Kept.Find(Asset.PackageName)) {
+				Held.Add(Why->GetText());
 			}
 		}
 
@@ -285,11 +285,10 @@ namespace PjcActions
 			Warning.NoteColor = TEXT("ProjectCleaner.Color.Yellow");
 			FPjcDialogPart& What = Parts.AddDefaulted_GetRef();
 			What.Heading = TEXT("Failed to delete, held by");
-			const TMap<FName, FString>& Kept = UPjcSubsystem::GetLastCleanupKept();
+			const TMap<FName, FPjcKept>& Kept = UPjcSubsystem::GetLastCleanupKept();
 			TArray<FString> HeldBy;
 			for (const FName Package : Packages) {
-				const FString* Holder = Kept.Find(Package);
-				HeldBy.Add(Holder ? *Holder : FString {TEXT("unknown object in memory")});
+				HeldBy.Add(Kept.FindRef(Package).GetText());
 			}
 			What.Table = FPjcTable::MakePackages(Packages, {}, HeldBy);
 			Parts.Add(SPjcDialog::MakeVersionControlNote());

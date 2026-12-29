@@ -726,7 +726,11 @@ bool FPjcTestScanUsage::RunTest(const FString& Parameters) {
 		TestReason(TEXT("GC_PjcTest_Native"), EPjcUsageReason::GameplayCue, nullptr, TEXT("named in source or config"));
 		TestReason(TEXT("GC_PjcTest_Unfired"), EPjcUsageReason::GameplayCueNotFired, nullptr, TEXT("GameplayCue.PjcTest.Unfired"));
 		TestReason(TEXT("GC_PjcTest_ByUnused"), EPjcUsageReason::GameplayCueNotFired, nullptr, nullptr);
-		TestReason(TEXT("GC_PjcTest_Outside"), EPjcUsageReason::GameplayCueNotFired, nullptr, TEXT("outside"));
+		TestReason(TEXT("GC_PjcTest_Outside"), EPjcUsageReason::GameplayCueNotFired, nullptr, nullptr);
+		const FPjcAssetUsage* CueOutside = Usage.Find(PackageOf(Fixture, TEXT("GC_PjcTest_Outside")));
+		const FPjcAssetUsage* CueInside = Usage.Find(PackageOf(Fixture, TEXT("GC_PjcTest_Unfired")));
+		TestTrue(TEXT("cue outside the notify paths"), CueOutside && CueOutside->bOutsideCuePaths);
+		TestFalse(TEXT("cue inside the notify paths"), CueInside && CueInside->bOutsideCuePaths);
 		FPjcTestFixture::Case(*this, TEXT("GameplayCue reasons"));
 	}
 	else {

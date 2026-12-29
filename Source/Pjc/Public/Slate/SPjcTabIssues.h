@@ -36,6 +36,7 @@ enum class EPjcFailedCause : uint8
 	VersionControl,
 	Referenced,
 	Memory,
+	NotTried,
 	Other,
 };
 
@@ -65,6 +66,7 @@ struct FPjcIssueRow
 	FString Reason;
 	// Delete failed: what force delete may do depends on it
 	EPjcFailedCause Cause = EPjcFailedCause::None;
+	bool bCanForceDelete = false;
 };
 
 /**
@@ -152,7 +154,11 @@ class SPjcTabIssues final : public SCompoundWidget
 	FText GetTitle() const;
 	FText GetDescription() const;
 	FText GetSelectionText() const;
-	TArray<FRowPtr> GetSelected() const;
+	const TArray<FRowPtr>& GetSelected() const {
+		return SelectedRows;
+	}
+	// Reads the selection of the list again: the toolbar asks for it many times per frame
+	void UpdateSelected();
 
 	// redirectors: fixed, a broken one repaired (pointed to another asset, or its references cleared), and what stays
 	void FixRedirectors(const TArray<int32>& Indices);
@@ -197,6 +203,8 @@ class SPjcTabIssues final : public SCompoundWidget
 
 	TArray<FRowPtr> AllRows;
 	TArray<FRowPtr> Rows;
+	// Of Rows, in their order
+	TArray<FRowPtr> SelectedRows;
 	FString Search;
 	TSharedPtr<SSearchBox> SearchBox;
 	// External and corrupted files: kept ones instead of those to delete

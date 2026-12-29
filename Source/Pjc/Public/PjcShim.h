@@ -126,7 +126,14 @@ namespace PjcShim
 	// Writes object config to project default config file (e.g. Config/DefaultEditor.ini)
 	void UpdateDefaultConfigFile(UObject* InObject);
 
-	bool LoadAssetsIfNeeded(const TArray<FString>& ObjectPaths, TArray<UObject*>& LoadedObjects, bool bAllowedToPromptToLoad, bool bLoadRedirects);
+	// @param bOutCanceled the user stopped it, not known before UE 5.4
+	bool LoadAssetsIfNeeded(
+		const TArray<FString>& ObjectPaths,
+		TArray<UObject*>& LoadedObjects,
+		bool bAllowedToPromptToLoad,
+		bool bLoadRedirects,
+		bool* bOutCanceled = nullptr
+	);
 
 	// UE5.5 EAllowShrinking Deprecations
 	template<typename ArrayType>

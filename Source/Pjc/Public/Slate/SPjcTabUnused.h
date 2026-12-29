@@ -42,7 +42,7 @@ struct FPjcUnusedAssetRow
 	// Unused or review assets that reference it and are deleted with it
 	int32 Group = 0;
 	// What held it when the last delete could not remove it, empty when it was not kept
-	FString Holder;
+	FString Kept;
 	// Why it is in the list, with its explanation; the filter pills filter by key, in the key's color
 	FString Reason;
 	FString ReasonTip;

@@ -788,7 +788,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 	const TArray<TTuple<FString, FString, FString>> Numbers {
 	  MakeTuple(PjcFormat::Count(CleanResult.NumDeleted), FString {TEXT("Assets deleted")}, FString {TEXT("Unused assets removed from disk")}),
 	  MakeTuple(
-		  PjcFormat::Count(CleanResult.NotDeleted.Num() + CleanResult.Blocked.Num()),
+		  PjcFormat::Count(CleanResult.NotDeleted.Num() + CleanResult.Blocked.Num() + CleanResult.NumNotTried),
 		  FString {TEXT("Not deleted")},
 		  FString {TEXT("Unused assets that could not be deleted. See the notes below")}
 	  ),
@@ -830,14 +830,17 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 	}
 	if (CleanResult.Blocked.Num() > 0) {
 		const FString Lines = FString::Join(TArray<FString> {CleanResult.Blocked.GetData(), FMath::Min(CleanResult.Blocked.Num(), 8)}, TEXT("\n"));
-		const FString Held = FString::Printf(TEXT("%s kept by revision control. "), *PjcFormat::Count(CleanResult.Blocked.Num()));
+		const FString Held = FString::Printf(TEXT("%s kept by version control. "), *PjcFormat::Count(CleanResult.Blocked.Num()));
 		const TCHAR* Next = TEXT("Sync to latest or wait until they are checked in, then clean again. Force delete cannot remove them.\n");
 		AddNote(Held + Next + Lines, true);
+	}
+	if (CleanResult.NumNotTried > 0) {
+		AddNote(FString::Printf(TEXT("%s not tried: loading was canceled. Clean again."), *PjcFormat::Count(CleanResult.NumNotTried)), true);
 	}
 	if (CleanResult.NotDeleted.Num() > 0) {
 		const FString Lines
 			= FString::Join(TArray<FString> {CleanResult.NotDeleted.GetData(), FMath::Min(CleanResult.NotDeleted.Num(), 8)}, TEXT("\n"));
-		const FString Held = FString::Printf(TEXT("%s failed to delete, still in use. "), *PjcFormat::Count(CleanResult.NotDeleted.Num()));
+		const FString Held = FString::Printf(TEXT("%s failed to delete. "), *PjcFormat::Count(CleanResult.NotDeleted.Num()));
 		const TCHAR* Next = TEXT("Close editors that use them and clean again, or use Force delete. Force delete cannot be undone.\n");
 		AddNote(Held + Next + Lines, true);
 	}
@@ -864,7 +867,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 	AddNote(TEXT("Open and play your main maps to check the project."), false);
 
 	const bool bHeld = CleanResult.NotDeleted.Num() > 0;
-	const bool bFailed = bHeld || CleanResult.Blocked.Num() > 0;
+	const bool bFailed = bHeld || CleanResult.Blocked.Num() > 0 || CleanResult.NumNotTried > 0;
 	// clang-format off
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().FillHeight(1.0f)
@@ -919,7 +922,9 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeDone() {
 					.ToolTip(PjcWidgets::MakeToolTip(TEXT("Force delete"), PjcActions::GetForceDeleteWarning()))
 					.OnClicked_Lambda([this]() {
 						TArray<FName> Held;
-						UPjcSubsystem::GetLastCleanupKept().GetKeys(Held);
+						for (const auto& Pair : UPjcSubsystem::GetLastCleanupKept()) {
+							if (Pair.Value.CanForceDelete()) Held.Add(Pair.Key);
+						}
 						int32 InMemory = 0;
 						const int32 Gone = PjcActions::ForceDelete(Held, true, false, &InMemory);
 						if (Gone == 0) return FReply::Handled();
@@ -980,10 +985,14 @@ void SPjcCleanWindow::FillNotDeleted(FPjcCleanResult& Result) {
 	// what revision control keeps is listed apart: force delete cannot remove it
 	Result.NotDeleted.Reset();
 	Result.Blocked.Reset();
-	const TSet<FName>& Blocked = UPjcSubsystem::GetLastCleanupBlocked();
+	Result.NumNotTried = 0;
 	for (const auto& Pair : UPjcSubsystem::GetLastCleanupKept()) {
-		const FString Line = FString::Printf(TEXT("%s \u00B7 %s"), *FPackageName::GetShortName(Pair.Key), *Pair.Value);
-		(Blocked.Contains(Pair.Key) ? Result.Blocked : Result.NotDeleted).Add(Line);
+		if (Pair.Value.Cause == EPjcKeptCause::NotTried) {
+			++Result.NumNotTried;
+			continue;
+		}
+		const FString Line = FString::Printf(TEXT("%s \u00B7 %s"), *FPackageName::GetShortName(Pair.Key), *Pair.Value.GetText());
+		(Pair.Value.IsVersionControl() ? Result.Blocked : Result.NotDeleted).Add(Line);
 	}
 }
 

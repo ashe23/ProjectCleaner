@@ -8,6 +8,7 @@
 #include "ContentBrowserModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "PjcKept.h"
 #include "PjcTypes.h"
 #include "PjcScanResult.h"
 #include "PjcSubsystem.generated.h"
@@ -167,9 +168,7 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static FString GetAssetHolder(const FAssetData& InAsset);
 
 	// Assets the last delete (DeleteAssetsUnused, DeleteAssets) could not delete, by package name, and what kept them
-	static const TMap<FName, FString>& GetLastCleanupKept();
-	// The part of GetLastCleanupKept that revision control keeps (checked out by someone else, not at the latest revision)
-	static const TSet<FName>& GetLastCleanupBlocked();
+	static const TMap<FName, FPjcKept>& GetLastCleanupKept();
 	// Short plain words for usage reason, e.g. "Primary asset Map:L_Main"
 	static FString GetUsageReasonText(const FPjcAssetUsage& Usage);
 
@@ -345,7 +344,7 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// Packages revision control does not let the editor delete: checked out by someone else or not at the latest revision.
 	// The engine refuses a whole delete batch for one of them, so they are left out before the delete.
 	// bForSave: packages it does not let the editor check out and save instead
-	static void GetRevisionControlBlocks(const TArray<FName>& Packages, TMap<FName, FString>& OutBlocked, const bool bForSave = false);
+	static void GetRevisionControlBlocks(const TArray<FName>& Packages, TMap<FName, FPjcKept>& OutBlocked, const bool bForSave = false);
 
 	// Delete all empty folders in project
 	// @param bShowSlowTask bool
@@ -621,9 +620,10 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static void BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize, const TSet<FName>& PackagesUnused);
 	static int32 DeleteAssetsReferencedByFolderLabels(const TArray<FAssetData>& Assets);
 	static int32 DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Assets);
+	// OutHolders: by object path, class and path of what holds it
 	static void RemoveAssetsHeldOutside(TArray<UObject*>& Assets, TMap<FString, FString>* OutHolders = nullptr);
 	// Why an asset no live object holds was not deleted: the first saved asset that references it
-	static FString GetKeptReason(const FName& PackageName);
+	static FPjcKept GetKeptReason(const FName& PackageName);
 	// Label with "Label Assets In My Directory" in the package, null when there is none
 	static const UPrimaryAssetLabel* GetFolderLabel(const FName& PackageName);
 	// The cook packages every asset in the label's folder: Always Cook or a Development Always rule, label type not editor only
@@ -636,6 +636,7 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// Exclusion rule that matches the asset (excluded classes match exactly and must be loaded), false when none does
 	static bool GetExclusion(const FAssetData& Asset, FPjcExclusion& OutExclusion);
 	static FString GetEngineReferencedDetail(const FAssetData& Asset);
-	static bool BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObject*>& LoadedAssets);
+	// Loads the assets of a batch. False when some did not load, or the user stopped it
+	static bool BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObject*>& LoadedAssets, bool& bOutCanceled);
 	static int32 BucketDelete(const TArray<UObject*>& LoadedAssets);
 };

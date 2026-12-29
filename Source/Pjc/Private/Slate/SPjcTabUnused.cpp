@@ -1453,7 +1453,7 @@ void SPjcTabUnused::RefreshAssets() {
 		Row->Size = Result.GetSize(Asset.PackageName);
 		Row->Folder = Path.Len() > SelectedFolder.Len() ? Path.Mid(SelectedFolder.Len() + 1) : FString {};
 		Row->bLabel = Result.FolderLabelUnused.Contains(Asset.PackageName);
-		Row->Holder = UPjcSubsystem::GetLastCleanupKept().FindRef(Asset.PackageName);
+		if (const FPjcKept* Kept = UPjcSubsystem::GetLastCleanupKept().Find(Asset.PackageName)) Row->Kept = Kept->GetText();
 		if (!bGroups) {
 			Row->Group = 0;
 		}
@@ -2699,7 +2699,7 @@ FText SPjcTabUnused::GetSelectionText() const {
 	const FString Size = PjcFormat::Size(SelectedSize);
 	if (SelectedNum == 1 && SelectedOne.IsValid()) {
 		const FPjcUnusedAssetRow& One = *SelectedOne;
-		const FString Held = One.Holder.IsEmpty() ? FString {} : TEXT(" \u00B7 delete failed: ") + One.Holder;
+		const FString Held = One.Kept.IsEmpty() ? FString {} : TEXT(" \u00B7 Delete failed: ") + One.Kept;
 		return FText::FromString(FString::Printf(TEXT("%s \u00B7 %s \u00B7 %s%s"), *One.Name, *One.ClassLabel, *Size, *Held));
 	}
 	return FText::FromString(FString::Printf(TEXT("%s selected \u00B7 %s"), *PjcFormat::Count(SelectedNum), *Size));

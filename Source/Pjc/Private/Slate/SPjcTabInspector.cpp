@@ -1575,9 +1575,9 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 		Fact(TEXT("WHY UNUSED"), Why);
 
 		AddDeleted();
-		if (const FString* Holder = UPjcSubsystem::GetLastCleanupKept().Find(Focus)) {
+		if (const FPjcKept* Kept = UPjcSubsystem::GetLastCleanupKept().Find(Focus)) {
 			const TSharedRef<SWrapBox> Failed = Line();
-			Add(Failed, PjcInspectorText(TEXT("Failed to delete. Reason: ") + *Holder, TEXT("ProjectCleaner.Color.Yellow")));
+			Add(Failed, PjcInspectorText(TEXT("Failed to delete. Reason: ") + Kept->GetText(), TEXT("ProjectCleaner.Color.Yellow")));
 			Fact(TEXT("LAST DELETE"), Failed);
 		}
 	}

@@ -253,4 +253,8 @@ struct FPjcAssetUsage
 	// Reason specifics: primary asset id, file and line, exclude rule, referencing package outside scanned content
 	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "AssetUsage")
 	FString Detail;
+
+	// GameplayCueNotFired: outside the cue notify paths, the GameplayCue manager does not load it
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category = "AssetUsage")
+	bool bOutsideCuePaths = false;
 };

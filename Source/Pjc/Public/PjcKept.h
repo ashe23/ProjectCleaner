@@ -1,0 +1,45 @@
+// Copyright Ashot Barkhudaryan. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+// Why a delete or a save left an asset as it is
+enum class EPjcKeptCause : uint8
+{
+	None,
+	// version control: checked out by someone else, a newer revision on the server, not allowed, or used by such an asset
+	CheckedOut,
+	NotLatest,
+	Blocked,
+	UsedByBlocked,
+	// a saved asset that stays references it
+	Referenced,
+	// an object of the editor holds it
+	InMemory,
+	LoadFailed,
+	// the delete ended before it
+	NotTried,
+	Unknown,
+};
+
+/**
+ * What kept an asset: the cause and who or what holds it. The tools show the texts and never read them.
+ */
+struct FPjcKept
+{
+	EPjcKeptCause Cause = EPjcKeptCause::None;
+	// CheckedOut: the users, may be empty. UsedByBlocked, Referenced: the package. InMemory: class and path of the object
+	FString Holder;
+
+	// Force delete cannot remove these
+	bool IsVersionControl() const;
+	bool CanForceDelete() const;
+
+	// "Checked out by anna"
+	FString GetText() const;
+	// The same inside a sentence, with the full path of the holder: for the log, which CI scripts read
+	FString GetLogText() const;
+	// "Wait for the check-in, then clean again"
+	FString GetToDo() const;
+};

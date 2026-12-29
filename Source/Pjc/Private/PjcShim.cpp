@@ -627,12 +627,21 @@ namespace PjcShim
 #endif
 	}
 
-	bool LoadAssetsIfNeeded(const TArray<FString>& ObjectPaths, TArray<UObject*>& LoadedObjects, bool bAllowedToPromptToLoad, bool bLoadRedirects) {
+	bool LoadAssetsIfNeeded(
+		const TArray<FString>& ObjectPaths,
+		TArray<UObject*>& LoadedObjects,
+		bool bAllowedToPromptToLoad,
+		bool bLoadRedirects,
+		bool* bOutCanceled
+	) {
+		if (bOutCanceled) *bOutCanceled = false;
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 4
 		AssetViewUtils::FLoadAssetsSettings Settings;
 		Settings.bAlwaysPromptBeforeLoading = bAllowedToPromptToLoad;
 		Settings.bFollowRedirectors = bLoadRedirects;
-		return AssetViewUtils::LoadAssetsIfNeeded(ObjectPaths, LoadedObjects, Settings) == AssetViewUtils::ELoadAssetsResult::Success;
+		const AssetViewUtils::ELoadAssetsResult Result = AssetViewUtils::LoadAssetsIfNeeded(ObjectPaths, LoadedObjects, Settings);
+		if (bOutCanceled) *bOutCanceled = Result == AssetViewUtils::ELoadAssetsResult::Cancelled;
+		return Result == AssetViewUtils::ELoadAssetsResult::Success;
 #else
 		return AssetViewUtils::LoadAssetsIfNeeded(ObjectPaths, LoadedObjects, bAllowedToPromptToLoad, bLoadRedirects);
 #endif

@@ -27,6 +27,8 @@ struct FPjcCleanResult
 	TArray<FString> NotDeleted;
 	// name and why revision control keeps it
 	TArray<FString> Blocked;
+	// the user canceled the loading before them
+	int32 NumNotTried = 0;
 	// used by now, not deleted
 	TArray<FName> Skipped;
 	// still on disk, they reference a deleted asset
