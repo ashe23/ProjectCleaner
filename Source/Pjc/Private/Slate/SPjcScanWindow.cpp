@@ -67,7 +67,7 @@ void SPjcScanWindow::Construct(const FArguments& InArgs) {
 	const FSlateColor Strong {PjcWidgets::GetColor("ProjectCleaner.Color.Strong")};
 	for (int32 Index = 0; Index < PjcScanWindowNumSteps; ++Index) {
 		const auto IsDone = [this, Index]() {
-			return bFinished || Index < StepIndex;
+			return bScanned || Index < StepIndex;
 		};
 		const auto IsRunning = [this, Index]() {
 			return !bFinished && Index == StepIndex;
@@ -117,7 +117,7 @@ void SPjcScanWindow::Construct(const FArguments& InArgs) {
 					[
 						SNew(STextBlock)
 						.Text_Lambda([this]() {
-							const TCHAR* Done = bScanned ? TEXT("Scan finished") : TEXT("Scan canceled");
+							const TCHAR* Done = bScanned ? TEXT("Scan finished") : (IsCanceled() ? TEXT("Scan canceled") : TEXT("Scan failed"));
 							return FText::FromString(bFinished ? Done : TEXT("Scanning project"));
 						})
 						.Font(FPjcStyles::GetFont("Bold", 12))
@@ -286,7 +286,7 @@ TSharedRef<SWidget> SPjcScanWindow::MakeStats(const bool bDone) {
 	return PjcWidgets::MakeStats(Running, 1.25f);
 }
 
-bool SPjcScanWindow::Run(const bool bStayOpen) {
+bool SPjcScanWindow::Run(const bool bStayOpen, bool* OutCanceled) {
 	// the content first: the window opens with its size, centered
 	const TSharedRef<SPjcScanWindow> Content = SNew(SPjcScanWindow);
 	// clang-format off
@@ -323,11 +323,12 @@ bool SPjcScanWindow::Run(const bool bStayOpen) {
 	Content->StartScan();
 	// closes by itself when the scan ends: every step ticked for a moment, then the window closes and
 	// a notification says how it went. Only a scan that failed stays open, when asked, for the user to read
-	const bool bCanceled = Content->Progress.bCancelRequested;
+	const bool bCanceled = !Content->bScanned && Content->IsCanceled();
 	if (Content->bScanned || bCanceled || !bStayOpen) {
 		FPlatformProcess::Sleep(Content->bScanned ? 0.35f : 0.0f);
 		Content->Close();
 	}
+	if (OutCanceled) *OutCanceled = bCanceled;
 	return Content->bScanned;
 }
 
@@ -347,8 +348,12 @@ void SPjcScanWindow::StartScan() {
 	PumpUi();
 }
 
+bool SPjcScanWindow::IsCanceled() const {
+	return Progress.bCancelRequested;
+}
+
 float SPjcScanWindow::GetPercent() const {
-	if (bFinished) return 1.0f;
+	if (bScanned) return 1.0f;
 
 	float Total = 0.0f;
 	float Done = 0.0f;

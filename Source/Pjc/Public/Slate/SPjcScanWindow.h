@@ -28,7 +28,8 @@ class SPjcScanWindow final : public SCompoundWidget
 	// Scans in the window, true when the scan finished (false when canceled or the registry was not ready)
 	// bStayOpen: the window shows the result until the user closes it (the Scan button); scans after an action
 	// (delete, exclude, fix) close it by themselves
-	static bool Run(const bool bStayOpen);
+	// OutCanceled: the user stopped it, else a scan without a result failed
+	static bool Run(const bool bStayOpen, bool* OutCanceled = nullptr);
 
   private:
 
@@ -38,6 +39,7 @@ class SPjcScanWindow final : public SCompoundWidget
 	TSharedRef<SWidget> MakeStats(const bool bDone);
 	void Close() const;
 	float GetPercent() const;
+	bool IsCanceled() const;
 	static void PumpUi();
 
 	TWeakPtr<SWindow> Window;

@@ -230,9 +230,14 @@ void SPjcScanBar::ScanProject(const bool bByUser) {
 
 	// the window closes when the scan ends, a notification says how it went (a failed scan the user started stays open)
 	const double StartTime = FPlatformTime::Seconds();
-	const bool bScanned = SPjcScanWindow::Run(bByUser);
+	bool bCanceled = false;
+	const bool bScanned = SPjcScanWindow::Run(bByUser, &bCanceled);
 	if (!bScanned) {
-		if (!bByUser) {
+		if (!bByUser && !bCanceled) {
+			const TCHAR* Failed = TEXT("Scan failed \u00B7 results are from last scan");
+			UPjcSubsystem::ShowNotificationWithOutputLog(Failed, SNotificationItem::CS_Fail, 5.0f);
+		}
+		else if (!bByUser) {
 			UPjcSubsystem::ShowNotification(TEXT("Scan canceled \u00B7 results are from last scan"), SNotificationItem::CS_None, 3.0f);
 		}
 		return;
