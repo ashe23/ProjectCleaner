@@ -131,7 +131,7 @@ TSharedRef<FSlateStyleSet> FPjcStyles::Create() {
 	Style->Set("ProjectCleaner.Color.Reason.Other",			Color(TEXT("#6FA8A2")));
 	// clang-format on
 
-	// icon set (proto/style, originals in Media/Icons): white 64 px images, the same in every engine. Widgets draw
+	// icon set: white 64 px images, the same in every engine. Widgets draw
 	// them in a color; tabs, menus and the toolbar, which the engine draws, get brushes with the color in them
 	const auto Icon = [&Style](const TCHAR* Name, const float Size, const FLinearColor& Tint) {
 		const FString Path = Style->RootToContentDir(FString {TEXT("Icons/")} + Name, TEXT(".png"));
