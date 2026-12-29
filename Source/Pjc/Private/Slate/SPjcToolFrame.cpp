@@ -69,11 +69,7 @@ void SPjcToolFrame::Construct(const FArguments& InArgs) {
 				.BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.GroupBorder")))
 				.Padding(FMargin {4.0f, 0.0f})
 				[
-					SNew(SScrollBox)
-					+ SScrollBox::Slot()
-					[
-						SNew(SPjcScanSettings).OnClose(this, &SPjcToolFrame::TogglePanel)
-					]
+					SNew(SPjcScanSettings).OnClose(this, &SPjcToolFrame::TogglePanel)
 				]
 			]
 		]
@@ -184,20 +180,31 @@ TSharedRef<SWidget> SPjcToolFrame::MakeSideColumn(const TSharedRef<SWidget>& Sid
 		[
 			SNew(SBox).WidthOverride(this, &SPjcToolFrame::GetSideWidth)
 			[
-				SNew(SScrollBox)
+				SNew(SVerticalBox)
 				// the numbers of the scan: none before the first scan, greyed while the results are out of date
-				+ SScrollBox::Slot().Padding(FMargin {8.0f, 8.0f, 0.0f, 0.0f})
+				+ SVerticalBox::Slot().FillHeight(1.0f).Padding(FMargin {8.0f, 8.0f, 0.0f, 0.0f})
 				[
-					SNew(SBox)
-					.Visibility_Lambda([]() { return UPjcSubsystem::GetScanResult().IsValid() ? EVisibility::Visible : EVisibility::Collapsed; })
-					.IsEnabled_Lambda([]() { return !SPjcScanBar::NeedsRescan() && !PjcTabs::IsWindowOpen(); })
+					SNew(SScrollBox)
+					+ SScrollBox::Slot()
 					[
-						Side
+						SNew(SBox)
+						.Visibility_Lambda([]() { return UPjcSubsystem::GetScanResult().IsValid() ? EVisibility::Visible : EVisibility::Collapsed; })
+						.IsEnabled_Lambda([]() { return !SPjcScanBar::NeedsRescan() && !PjcTabs::IsWindowOpen(); })
+						[
+							Side
+						]
 					]
 				]
-				+ SScrollBox::Slot().Padding(FMargin {8.0f, 0.0f, 0.0f, 8.0f})
+				// the settings stay at the bottom, open they scroll on their own
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
 				[
-					PjcWidgets::MakeSection(SNew(SPjcScanSettings).FoldKey(FName {*(PageName.ToString() + TEXT("Folded"))}), FMargin {0.0f, 8.0f, 0.0f, 6.0f})
+					SNew(SBox).MaxDesiredHeight(this, &SPjcToolFrame::GetSettingsMaxHeight)
+					[
+						SNew(SBorder).BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.GroupBorder"))).Padding(0.0f)
+						[
+							SNew(SPjcScanSettings).FoldKey(FName {*(PageName.ToString() + TEXT("Folded"))})
+						]
+					]
 				]
 			]
 		]
@@ -259,6 +266,10 @@ FOptionalSize SPjcToolFrame::GetSideWidth() const {
 	const float FrameWidth = GetCachedGeometry().GetLocalSize().X;
 	const float MaxWidth = FMath::Max(SideMinWidth, FrameWidth * 0.66f);
 	return FOptionalSize {FMath::Clamp(SideShare * FrameWidth, SideMinWidth, MaxWidth)};
+}
+
+FOptionalSize SPjcToolFrame::GetSettingsMaxHeight() const {
+	return FOptionalSize {FMath::Max(120.0f, static_cast<float>(GetCachedGeometry().GetLocalSize().Y) * 0.68f)};
 }
 
 TSharedRef<SWidget> SPjcToolFrame::MakeContent(const TSharedRef<SWidget>& Content) const {

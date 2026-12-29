@@ -615,7 +615,7 @@ void SPjcTabUnused::Construct(const FArguments& InArgs) {
 				ShowSet(InSet, Reason);
 			})
 			.IsSetShown_Lambda([this](const EPjcAssetSet InSet, const EPjcUsageReason Reason) {
-				const bool bReason = Reason == EPjcUsageReason::None ? ReasonFilters.Num() == 0 : ReasonFilters.Num() == 1 && ReasonFilters.Contains(Reason);
+				const bool bReason = Reason == EPjcUsageReason::None ? ReasonFilters.Num() != 1 : ReasonFilters.Num() == 1 && ReasonFilters.Contains(Reason);
 				return Set == InSet && bReason;
 			})
 		]

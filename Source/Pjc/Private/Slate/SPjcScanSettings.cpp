@@ -24,34 +24,31 @@
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Input/SMenuAnchor.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
-#include "Widgets/Layout/SExpandableArea.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SToolTip.h"
 #include "Widgets/Text/STextBlock.h"
 
 namespace
 {
-	// folded categories, shared by the panels of every tool
-	TSet<FName> CollapsedCategories;
-
 	// where a folded panel is remembered
 	const TCHAR* PjcSettingsFoldSection = TEXT("ProjectCleaner.ScanSettings");
 
-	FSlateColor ColorChanged() {
-		return FSlateColor {FPjcStyles::Get().GetColor("ProjectCleaner.Color.Yellow")};
-	}
-
-	FSlateFontInfo FontMono() {
-		return FCoreStyle::GetDefaultFontStyle("Mono", 9);
-	}
+	// a list with more entries has a search, and shows this many at most
+	constexpr int32 PjcSettingsMinSearch = 11;
+	constexpr int32 PjcSettingsMaxEntries = 100;
+	// place of the arrow before a label
+	constexpr float PjcSettingsArrowWidth = 14.0f;
 }	// namespace
 
 void SPjcScanSettings::Construct(const FArguments& InArgs) {
 	OnClose = InArgs._OnClose;
 	FoldKey = InArgs._FoldKey;
-	if (!FoldKey.IsNone() && GConfig) {
+	bFolded = !FoldKey.IsNone();
+	if (bFolded && GConfig) {
 		GConfig->GetBool(PjcSettingsFoldSection, *FoldKey.ToString(), bFolded, GEditorPerProjectIni);
 	}
 	ScanFinishedHandle = UPjcSubsystem::OnScanFinished().AddSP(this, &SPjcScanSettings::OnScanFinished);
@@ -60,7 +57,20 @@ void SPjcScanSettings::Construct(const FArguments& InArgs) {
 	// clang-format off
 	ChildSlot
 	[
-		SAssignNew(Body, SBox)
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()
+		[
+			SAssignNew(Head, SBox).Padding(FMargin {6.0f, 6.0f, 6.0f, 6.0f})
+		]
+		+ SVerticalBox::Slot().FillHeight(1.0f)
+		[
+			SNew(SScrollBox)
+			.Visibility_Lambda([this]() { return bFolded ? EVisibility::Collapsed : EVisibility::Visible; })
+			+ SScrollBox::Slot()
+			[
+				SAssignNew(Body, SBox)
+			]
+		]
 	];
 	// clang-format on
 	OnScanFinished();
@@ -123,6 +133,12 @@ void SPjcScanSettings::RequestRebuild() {
 }
 
 void SPjcScanSettings::Rebuild() {
+	Head->SetContent(MakeHeader());
+	if (bFolded) {
+		Body->SetContent(SNullWidget::NullWidget);
+		return;
+	}
+
 	const FPjcScanDraft& Edited = FPjcScanDraft::Get();
 	const auto Roots = [this](const EPjcUsageReason Reason) {
 		const int32* Num = NumRoots.Find(Reason);
@@ -163,8 +179,7 @@ void SPjcScanSettings::Rebuild() {
 				TEXT("Ignored plugins"),
 				&FPjcScanDraft::IgnoredPlugins,
 				TEXT("Plugin name\u2026"),
-				TEXT("These plugins are not scanned."),
-				14.0f
+				TEXT("These plugins are not scanned.")
 			)
 		];
 		// clang-format on
@@ -207,66 +222,8 @@ void SPjcScanSettings::Rebuild() {
 	const FString LabelText = FString::Printf(TEXT("%s in label folders (%s): used only when referenced"), *LabelCount, *LabelSize);
 	const FString LabelUnused = NumFolderLabelUnused > 0 ? LabelText : FString {};
 	const TSharedRef<SVerticalBox> Used = SNew(SVerticalBox);
+	const TSharedRef<SVerticalBox> Rules = SNew(SVerticalBox);
 	// clang-format off
-	Used->AddSlot().AutoHeight()
-	[
-		MakeFixedRow(
-			TEXT("Primary assets"),
-			Roots(EPjcUsageReason::Primary),
-			TEXT("primary assets"),
-			TEXT("Maps and assets that Asset Manager registers count as used. Assets and collections that Primary Asset ")
-				TEXT("Labels list count as used too. Reference chains start from them.")
-		)
-	];
-	Used->AddSlot().AutoHeight()
-	[
-		MakeFixedRow(
-			TEXT("Editor assets"),
-			Roots(EPjcUsageReason::Editor),
-			TEXT("editor assets"),
-			TEXT("Editor utilities, validators, scriptable tools and tool data (bookmarks, presets, poses) count as used. ")
-				TEXT("They show as Editor only.")
-		)
-	];
-	Used->AddSlot().AutoHeight()
-	[
-		MakeFixedRow(
-			TEXT("Splash content"),
-			Roots(EPjcUsageReason::Splash),
-			TEXT("splash assets"),
-			TEXT("Assets in Content/Splash count as used and show as Editor only. The editor imports splash images there ")
-				TEXT("as textures. If you delete them, the editor imports them again.")
-		)
-	];
-	Used->AddSlot().AutoHeight()
-	[
-		MakeFixedRow(
-			TEXT("Editor code"),
-			Roots(EPjcUsageReason::EditorSource),
-			TEXT("assets named in editor code"),
-			TEXT("Assets named only in editor modules (module type Editor or UncookedOnly), Python scripts or editor config ")
-				TEXT("files (DefaultEditor*.ini) count as used. They show as Editor only.")
-		)
-	];
-	Used->AddSlot().AutoHeight()
-	[
-		MakeFixedRow(
-			TEXT("Source & config"),
-			Roots(EPjcUsageReason::Indirect) + Roots(EPjcUsageReason::ConfigFolder),
-			TEXT("assets named or in config folders"),
-			TEXT("Assets named in game C++, C# and .ini files count as used, platform configs included. All assets in folders ")
-				TEXT("that config always cooks count as used too (Additional Asset Directories to Cook, Data Registry scan folders).")
-		)
-	];
-	Used->AddSlot().AutoHeight()
-	[
-		MakeFixedRow(
-			TEXT("Localized assets"),
-			NumLocalized,
-			TEXT("localized assets"),
-			TEXT("Language copies in L10N folders count as used when their original is used.")
-		)
-	];
 	Used->AddSlot().AutoHeight()
 	[
 		MakeSwitchRow(
@@ -280,6 +237,75 @@ void SPjcScanSettings::Rebuild() {
 	];
 	Used->AddSlot().AutoHeight()
 	[
+		MakeSwitchRow(
+			TEXT("Cinematics"),
+			&FPjcScanDraft::bCinematicAssetsUsed,
+			-1,
+			TEXT("Level Sequences, Template Sequences and Movie Render configs count as used."),
+			FString {}
+		)
+	];
+	Rules->AddSlot().AutoHeight()
+	[
+		MakeFixedRow(
+			TEXT("Primary assets"),
+			Roots(EPjcUsageReason::Primary),
+			TEXT("primary assets"),
+			TEXT("Maps and assets that Asset Manager registers count as used. Assets and collections that Primary Asset ")
+				TEXT("Labels list count as used too. Reference chains start from them.")
+		)
+	];
+	Rules->AddSlot().AutoHeight()
+	[
+		MakeFixedRow(
+			TEXT("Editor assets"),
+			Roots(EPjcUsageReason::Editor),
+			TEXT("editor assets"),
+			TEXT("Editor utilities, validators, scriptable tools and tool data (bookmarks, presets, poses) count as used. ")
+				TEXT("They show as Editor only.")
+		)
+	];
+	Rules->AddSlot().AutoHeight()
+	[
+		MakeFixedRow(
+			TEXT("Splash content"),
+			Roots(EPjcUsageReason::Splash),
+			TEXT("splash assets"),
+			TEXT("Assets in Content/Splash count as used and show as Editor only. The editor imports splash images there ")
+				TEXT("as textures. If you delete them, the editor imports them again.")
+		)
+	];
+	Rules->AddSlot().AutoHeight()
+	[
+		MakeFixedRow(
+			TEXT("Editor code"),
+			Roots(EPjcUsageReason::EditorSource),
+			TEXT("assets named in editor code"),
+			TEXT("Assets named only in editor modules (module type Editor or UncookedOnly), Python scripts or editor config ")
+				TEXT("files (DefaultEditor*.ini) count as used. They show as Editor only.")
+		)
+	];
+	Rules->AddSlot().AutoHeight()
+	[
+		MakeFixedRow(
+			TEXT("Source & config"),
+			Roots(EPjcUsageReason::Indirect) + Roots(EPjcUsageReason::ConfigFolder),
+			TEXT("assets named or in config folders"),
+			TEXT("Assets named in game C++, C# and .ini files count as used, platform configs included. All assets in folders ")
+				TEXT("that config always cooks count as used too (Additional Asset Directories to Cook, Data Registry scan folders).")
+		)
+	];
+	Rules->AddSlot().AutoHeight()
+	[
+		MakeFixedRow(
+			TEXT("Localized assets"),
+			NumLocalized,
+			TEXT("localized assets"),
+			TEXT("Language copies in L10N folders count as used when their original is used.")
+		)
+	];
+	Rules->AddSlot().AutoHeight()
+	[
 		MakeFixedRow(
 			TEXT("Folder labels"),
 			NumFolderLabelOnly,
@@ -291,17 +317,32 @@ void SPjcScanSettings::Rebuild() {
 			LabelUnused
 		)
 	];
+	// clang-format on
+	FRow Always;
+	Always.Label = TEXT("Always on");
+	Always.Value = PjcFormat::Plural(Rules->NumSlots(), TEXT("rule"));
+	Always.bDim = true;
+	Always.ToolTip = PjcWidgets::MakeToolTip(FText::FromString(TEXT("Rules that are always on")));
+	Always.bOpen = bRulesOpen;
+	Always.OnFold = FSimpleDelegate::CreateLambda([this]() {
+		bRulesOpen = !bRulesOpen;
+		RequestRebuild();
+	});
+	// clang-format off
 	Used->AddSlot().AutoHeight()
 	[
-		MakeSwitchRow(
-			TEXT("Cinematics"),
-			&FPjcScanDraft::bCinematicAssetsUsed,
-			-1,
-			TEXT("Level Sequences, Template Sequences and Movie Render configs count as used."),
-			FString {}
-		)
+		MakeRow(Always)
 	];
 	// clang-format on
+	if (bRulesOpen) {
+		// clang-format off
+		Used->AddSlot().AutoHeight()
+		[
+			Rules
+		];
+		// clang-format on
+	}
+
 	const TSharedRef<SVerticalBox> Exclusions = SNew(SVerticalBox);
 	// clang-format off
 	Exclusions->AddSlot().AutoHeight()
@@ -335,112 +376,55 @@ void SPjcScanSettings::Rebuild() {
 		)
 	];
 
-
-	if (bFolded) {
-		Body->SetContent(SNew(SBox).Padding(FMargin {6.0f, 6.0f, 4.0f, 6.0f})[MakeHeader()]);
-		return;
-	}
-
 	Body->SetContent(
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {6.0f, 6.0f, 4.0f, 8.0f})
+		+ SVerticalBox::Slot().AutoHeight()
 		[
-			MakeHeader()
+			MakeSection(TEXT("Scan"), TEXT("What is scanned"), Scope)
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
+		+ SVerticalBox::Slot().AutoHeight()
 		[
-			MakeCategory(TEXT("Scope"), TEXT("Scan scope"), TEXT("What is scanned"), Scope)
+			MakeSection(TEXT("Count as used"), TEXT("Rules that keep assets used. Locked rules are always on."), Used)
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
+		+ SVerticalBox::Slot().AutoHeight()
 		[
-			MakeCategory(TEXT("Used"), TEXT("Counted as used"), TEXT("Rules that keep assets used. Locked rules are always on."), Used)
+			MakeSection(TEXT("Never delete"), TEXT("Always kept, never deleted"), Exclusions)
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {8.0f, 2.0f, 8.0f, 8.0f})
 		[
-			MakeCategory(TEXT("Exclusions"), TEXT("Exclusions"), TEXT("Always kept, never deleted"), Exclusions)
-		]
-
-		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {8.0f, 6.0f})
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("Shared with the team \u00B7 DefaultEditor.ini")))
-			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Settings are saved in Config/DefaultEditor.ini. Your team shares them through source control"))))
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-			.Font(FPjcStyles::GetFont("Regular", 8))
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(TEXT("Shared with the team")))
+				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Settings are saved in Config/DefaultEditor.ini. Your team shares them through version control"))))
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SHyperlink)
+				.Text(FText::FromString(TEXT("Reset to defaults")))
+				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Sets all scan settings to plugin defaults and scans again. Asks first."))))
+				.Visibility_Lambda([]() { return FPjcScanDraft::Get().GetNumChanged() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+				.OnNavigate_Lambda([]() { ConfirmReset(); })
+			]
 		]
 	);
 	// clang-format on
 }
 
 TSharedRef<SWidget> SPjcScanSettings::MakeHeader() {
-	const auto Edit = [this](TFunction<void()> Change) {
-		return [this, Change]() {
-			Change();
-			FPjcScanDraft::NotifyEdited();
-		};
-	};
-
-	// clang-format off
-	return SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("SCAN SETTINGS")))
-			.Font(FPjcStyles::GetFont("Bold", 9))
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-		]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 10.0f, 0.0f})
-		[
-			SNew(SHyperlink)
-			.Text(FText::FromString(TEXT("Undo")))
-			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Restores settings of last scan"))))
-			.Visibility_Lambda([]() { return FPjcScanDraft::IsChanged() ? EVisibility::Visible : EVisibility::Collapsed; })
-			.OnNavigate_Lambda(Edit([]() { FPjcScanDraft::Revert(); }))
-		]
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 4.0f, 0.0f})
-		[
-			SNew(SButton)
+	TSharedRef<SWidget> Title = SNew(STextBlock).Text(FText::FromString(TEXT("Scan settings")));
+	// in a column (Assets): the title folds the settings
+	if (!FoldKey.IsNone()) {
+		// clang-format off
+		Title = SNew(SButton)
 #if ENGINE_MAJOR_VERSION < 5
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
 			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
-			.ContentPadding(FMargin {4.0f, 1.0f})
-			.IsEnabled_Lambda([]() { return FPjcScanDraft::Get() != FPjcScanDraft {}; })
-			.ToolTip(PjcWidgets::MakeToolTip(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([]() {
-				const bool bDefaults = FPjcScanDraft::Get() == FPjcScanDraft {};
-				return FText::FromString(
-					bDefaults ? TEXT("Settings are already plugin defaults") : TEXT("Sets all scan settings to plugin defaults and scans again. Asks first.")
-				);
-			}))))
-			.OnClicked_Lambda([]() {
-				ConfirmReset();
-				return FReply::Handled();
-			})
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 5.0f, 0.0f})
-				[
-					SNew(SBox).WidthOverride(12.0f).HeightOverride(12.0f)
-					[
-						SNew(SImage).Image(FPjcStyles::Get().GetBrush("ProjectCleaner.Icon.Reset")).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Muted"))
-					]
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(FText::FromString(TEXT("Reset to defaults"))).Font(FPjcStyles::GetFont("Regular", 9))
-				]
-			]
-		]
-		// in a column (Assets): fold up and down
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-		[
-			SNew(SButton)
-#if ENGINE_MAJOR_VERSION < 5
-			.ForegroundColor(FSlateColor::UseForeground())
-#endif
-			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
-			.ContentPadding(FMargin {4.0f, 2.0f})
-			.Visibility(FoldKey.IsNone() ? EVisibility::Collapsed : EVisibility::Visible)
+			.ContentPadding(FMargin {0.0f, 3.0f})
+			.Cursor(EMouseCursor::Hand)
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(bFolded ? TEXT("Expand scan settings") : TEXT("Collapse scan settings"))))
 			.OnClicked_Lambda([this]() {
 				bFolded = !bFolded;
@@ -451,13 +435,47 @@ TSharedRef<SWidget> SPjcScanSettings::MakeHeader() {
 				return FReply::Handled();
 			})
 			[
-				SNew(SBox).WidthOverride(12.0f).HeightOverride(12.0f)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
-					SNew(SImage)
-					.Image(FPjcStyles::Get().GetBrush(bFolded ? "ProjectCleaner.Icon.Expand" : "ProjectCleaner.Icon.ChevronUp"))
-					.ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Muted"))
+					SNew(SBox).WidthOverride(PjcSettingsArrowWidth).HAlign(HAlign_Left).VAlign(VAlign_Center)
+					[
+						SNew(SImage).Image(FPjcStyles::Get().GetBrush(bFolded ? "TreeArrow_Collapsed" : "TreeArrow_Expanded"))
+					]
 				]
-			]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					Title
+				]
+			];
+		// clang-format on
+	}
+
+	// clang-format off
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+		[
+			Title
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 2.0f, 0.0f})
+		[
+			SNew(STextBlock)
+			.Text_Lambda([]() {
+				const int32 Num = FPjcScanDraft::Get().GetNumChanged();
+				return FText::FromString(Num > 0 ? PjcFormat::Count(Num) + TEXT(" changed") : FString {TEXT("Defaults")});
+			})
+			// not scanned yet
+			.ColorAndOpacity_Lambda([]() {
+				return FPjcScanDraft::IsChanged() ? FSlateColor {PjcWidgets::GetColor("ProjectCleaner.Color.Yellow")} : FSlateColor::UseSubduedForeground();
+			})
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 2.0f, 0.0f})
+		[
+			SNew(SHyperlink)
+			.Text(FText::FromString(TEXT("Undo")))
+			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Restores settings of last scan"))))
+			.Visibility_Lambda([]() { return FPjcScanDraft::IsChanged() ? EVisibility::Visible : EVisibility::Collapsed; })
+			.OnNavigate_Lambda([]() { FPjcScanDraft::Revert(); })
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 		[
@@ -467,6 +485,7 @@ TSharedRef<SWidget> SPjcScanSettings::MakeHeader() {
 #endif
 			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
 			.ContentPadding(FMargin {4.0f, 0.0f})
+			.Cursor(EMouseCursor::Hand)
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Hide scan settings"))))
 			// in the side column of Assets the settings stay: no hide
 			.Visibility(OnClose.IsBound() ? EVisibility::Visible : EVisibility::Collapsed)
@@ -481,81 +500,99 @@ TSharedRef<SWidget> SPjcScanSettings::MakeHeader() {
 	// clang-format on
 }
 
-TSharedRef<SWidget>
-SPjcScanSettings::MakeCategory(const FName Id, const FString& Title, const FString& ToolTip, const TSharedRef<SWidget>& Content) const {
+TSharedRef<SWidget> SPjcScanSettings::MakeSection(const FString& Title, const FString& ToolTip, const TSharedRef<SWidget>& Content) {
 	// clang-format off
-	return SNew(SExpandableArea)
-		.BorderImage(PjcShim::GetBrush(TEXT("DetailsView.CategoryTop")))
-		.BodyBorderImage(FCoreStyle::Get().GetBrush("NoBrush"))
-		.HeaderPadding(FMargin {4.0f, 3.0f})
-		.Padding(FMargin {0.0f, 2.0f, 0.0f, 0.0f})
-		.InitiallyCollapsed(CollapsedCategories.Contains(Id))
-		.OnAreaExpansionChanged_Lambda([Id](const bool bExpanded) {
-			if (bExpanded) {
-				CollapsedCategories.Remove(Id);
-			}
-			else {
-				CollapsedCategories.Add(Id);
-			}
-		})
-		.HeaderContent()
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {8.0f, 4.0f, 8.0f, 3.0f})
 		[
-			SNew(STextBlock).Text(FText::FromString(Title)).ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip))).Font(FPjcStyles::GetFont("Bold", 10))
+			SNew(SBox).ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
+			[
+				PjcWidgets::MakeCardTitle(Title)
+			]
 		]
-		.BodyContent()
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
 		[
 			Content
 		];
 	// clang-format on
 }
 
-TSharedRef<SWidget> SPjcScanSettings::MakeRow(
-	const FString& Label,
-	const FString& Value,
-	const TSharedRef<SWidget>& Control,
-	const TSharedRef<SToolTip>& ToolTip,
-	const bool bChanged,
-	const bool bDim,
-	const float Indent,
-	const TSharedPtr<SWidget>& Extra
-) const {
+TSharedRef<SWidget> SPjcScanSettings::MakeRow(const FRow& Row) {
+	TSharedRef<SWidget> Label = SNew(STextBlock).Text(FText::FromString(Row.Label));
+	if (Row.OnFold.IsBound()) {
+		const FSimpleDelegate OnFold = Row.OnFold;
+		// clang-format off
+		Label = SNew(SButton)
+#if ENGINE_MAJOR_VERSION < 5
+			.ForegroundColor(FSlateColor::UseForeground())
+#endif
+			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
+			.ContentPadding(FMargin {0.0f})
+			.Cursor(EMouseCursor::Hand)
+			.OnClicked_Lambda([OnFold]() {
+				OnFold.ExecuteIfBound();
+				return FReply::Handled();
+			})
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SBox).WidthOverride(PjcSettingsArrowWidth).HAlign(HAlign_Left).VAlign(VAlign_Center)
+					[
+						SNew(SImage).Image(FPjcStyles::Get().GetBrush(Row.bOpen ? "TreeArrow_Expanded" : "TreeArrow_Collapsed"))
+					]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					Label
+				]
+			];
+		// clang-format on
+	}
+
 	// clang-format off
 	return SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("NoBrush"))
 		.Padding(0.0f)
-		.ToolTip(ToolTip)
+		.ToolTip(Row.ToolTip)
 		[
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth()
+			SNew(SBox).MinDesiredHeight(22.0f)
 			[
-				// changed from the default
-				SNew(SBox).WidthOverride(2.0f)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()
 				[
-					SNew(SImage)
-					.Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
-					.ColorAndOpacity(bChanged ? ColorChanged() : FSlateColor {FLinearColor::Transparent})
+					SNew(SBox).WidthOverride(2.0f)
+					[
+						SNew(SImage)
+						.Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.ColorAndOpacity(Row.bEdited ? PjcWidgets::GetColor("ProjectCleaner.Color.Yellow") : FLinearColor::Transparent)
+					]
 				]
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(FMargin {6.0f + Indent, 4.0f, 6.0f, 4.0f})
-			[
-				SNew(STextBlock).Text(FText::FromString(Label))
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {4.0f, 0.0f})
-			[
-				SNew(STextBlock)
-				.Text(FText::FromString(Value))
-				.Font(FontMono())
-				.ColorAndOpacity(bDim ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground())
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				Extra.IsValid() ? Extra.ToSharedRef() : SNullWidget::NullWidget
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(SBox).WidthOverride(32.0f).HAlign(HAlign_Center).VAlign(VAlign_Center)
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(FMargin {6.0f + Row.Indent, 1.0f, 6.0f, 1.0f})
 				[
-					Control
+					Label
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					Row.Extra.IsValid() ? Row.Extra.ToSharedRef() : SNullWidget::NullWidget
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, Row.Control.IsValid() ? 4.0f : 10.0f, 0.0f})
+				[
+					SNew(STextBlock)
+					.Text(FText::FromString(Row.Value))
+					.Font(PjcWidgets::GetFontMono(9))
+					.ColorAndOpacity(Row.bDim ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground())
+				]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(SBox)
+					.WidthOverride(28.0f)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.Visibility(Row.Control.IsValid() ? EVisibility::Visible : EVisibility::Collapsed)
+					[
+						Row.Control.IsValid() ? Row.Control.ToSharedRef() : SNullWidget::NullWidget
+					]
 				]
 			]
 		];
@@ -629,7 +666,14 @@ SPjcScanSettings::MakeFixedRow(const FString& Label, const int32 Num, const FStr
 		];
 	// clang-format on
 
-	return MakeRow(Label, Num > 0 ? PjcFormat::Count(Num) : TEXT("\u2013"), Lock, PjcWidgets::MakeToolTip(Label, Description, More), false, false);
+	FRow Row;
+	Row.Label = Label;
+	Row.Value = Num > 0 ? PjcFormat::Count(Num) : TEXT("\u2013");
+	Row.Control = Lock;
+	Row.ToolTip = PjcWidgets::MakeToolTip(Label, Description, More);
+	Row.bDim = true;
+	Row.Indent = PjcSettingsArrowWidth;
+	return MakeRow(Row);
 }
 
 TSharedRef<SWidget>
@@ -644,6 +688,7 @@ SPjcScanSettings::MakeSwitchRow(const FString& Label, FDraftFlag Flag, const int
 	// clang-format off
 	const TSharedRef<SWidget> Switch = SNew(SCheckBox)
 		.Style(&PjcShim::GetCheckBoxStyle())
+		.Cursor(EMouseCursor::Hand)
 		.IsChecked(bValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
 		.OnCheckStateChanged_Lambda([this, Flag](const ECheckBoxState State) {
 			FPjcScanDraft::Get().*Flag = State == ECheckBoxState::Checked;
@@ -651,18 +696,18 @@ SPjcScanSettings::MakeSwitchRow(const FString& Label, FDraftFlag Flag, const int
 		});
 	// clang-format on
 
-	const FString Value = Num < 0 ? FString {} : (Num > 0 ? PjcFormat::Count(Num) : TEXT("\u2013"));
-	return MakeRow(Label, Value, Switch, PjcWidgets::MakeToolTip(Label, Description, Lines), bChanged, !bValue);
+	FRow Row;
+	Row.Label = Label;
+	Row.Value = Num < 0 ? FString {} : (Num > 0 ? PjcFormat::Count(Num) : TEXT("\u2013"));
+	Row.Control = Switch;
+	Row.ToolTip = PjcWidgets::MakeToolTip(Label, Description, Lines);
+	Row.bEdited = bValue != FPjcScanDraft::FromSettings().*Flag;
+	Row.bDim = true;
+	return MakeRow(Row);
 }
 
-TSharedRef<SWidget> SPjcScanSettings::MakeListRows(
-	const FName Id,
-	const FString& Label,
-	FDraftList List,
-	const FString& Placeholder,
-	const FString& Description,
-	const float Indent
-) {
+TSharedRef<SWidget>
+SPjcScanSettings::MakeListRows(const FName Id, const FString& Label, FDraftList List, const FString& Placeholder, const FString& Description) {
 	const TArray<FString>& Items = FPjcScanDraft::Get().*List;
 	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
 
@@ -682,12 +727,13 @@ TSharedRef<SWidget> SPjcScanSettings::MakeListRows(
 			.MaxBeforeTyping(MaxBeforeTyping)
 			.bAllowTyped(bTypedAllowed)
 			.bTypedIsPath(bTypedIsPath)
-			.OnPicked_Lambda([this, List](const FString& Value) {
+			.OnPicked_Lambda([this, Id, List](const FString& Value) {
 				// a class name typed by hand is stored as its path
 				const bool bClassList = List == &FPjcScanDraft::ExcludedClasses;
 				const UClass* TypedClass = bClassList && !Value.Contains(TEXT("/")) ? PjcShim::FindClass(Value) : nullptr;
 				const TSharedPtr<SPjcListPicker> Open = Picker.Pin();
 				PickerQuery = Open.IsValid() ? Open->GetQuery() : FString {};
+				OpenLists.Add(Id);
 				(FPjcScanDraft::Get().*List).AddUnique(TypedClass ? TypedClass->GetPathName() : Value);
 				FPjcScanDraft::NotifyEdited();
 			})
@@ -718,6 +764,7 @@ TSharedRef<SWidget> SPjcScanSettings::MakeListRows(
 #endif
 			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
 			.ContentPadding(FMargin {4.0f, 0.0f})
+			.Cursor(EMouseCursor::Hand)
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Add"))))
 			.OnClicked_Lambda([this, Id]() {
 				const bool bOpen = AddingList != Id;
@@ -746,73 +793,108 @@ TSharedRef<SWidget> SPjcScanSettings::MakeListRows(
 		};
 		RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda(OpenPicker));
 	}
-	// a list of two or more can be emptied at once: the reset icon next to Add (Undo brings it back)
-	TSharedPtr<SWidget> Clear;
-	if (Items.Num() >= 2) {
+	const bool bOpen = Items.Num() > 0 && OpenLists.Contains(Id);
+	FRow Heading;
+	Heading.Label = Label;
+	Heading.Value = Items.Num() > 0 ? PjcFormat::Count(Items.Num()) : FString {};
+	Heading.Control = Add;
+	Heading.ToolTip = PjcWidgets::MakeToolTip(Label, Description, FString {});
+	Heading.bEdited = Items != FPjcScanDraft::FromSettings().*List;
+	Heading.bOpen = bOpen;
+	if (Items.Num() == 0) {
+		Heading.Indent = PjcSettingsArrowWidth;
+	}
+	else {
+		Heading.OnFold = FSimpleDelegate::CreateLambda([this, Id]() {
+			if (OpenLists.Remove(Id) == 0) {
+				OpenLists.Add(Id);
+			}
+			RequestRebuild();
+		});
+	}
+	if (bOpen) {
 		const FString ClearTip = FString::Printf(TEXT("Clears all %s entries of %s. You can undo it."), *PjcFormat::Count(Items.Num()), *Label);
 		// clang-format off
-		Clear = SNew(SButton)
-#if ENGINE_MAJOR_VERSION < 5
-			.ForegroundColor(FSlateColor::UseForeground())
-#endif
-			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
-			.ContentPadding(FMargin {4.0f, 0.0f})
+		Heading.Extra = SNew(SHyperlink)
+			.Text(FText::FromString(TEXT("Clear")))
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ClearTip)))
-			.OnClicked_Lambda([List]() {
+			.OnNavigate_Lambda([List]() {
 				(FPjcScanDraft::Get().*List).Reset();
 				FPjcScanDraft::NotifyEdited();
-				return FReply::Handled();
-			})
-			[
-				SNew(SBox).WidthOverride(12.0f).HeightOverride(12.0f)
-				[
-					SNew(SImage).Image(FPjcStyles::Get().GetBrush("ProjectCleaner.Icon.Reset")).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-				]
-			];
+			});
 		// clang-format on
 	}
 	// clang-format off
 	Rows->AddSlot().AutoHeight()
 	[
-		MakeRow(
-			Label,
-			Items.Num() > 0 ? PjcFormat::Count(Items.Num()) : FString {},
-			Add,
-			PjcWidgets::MakeToolTip(Label, Description, FString {}),
-			false,
-			false,
-			Indent,
-			Clear
-		)
+		MakeRow(Heading)
 	];
 	// clang-format on
+	if (!bOpen) return Rows;
 
-	// excluded assets can be hundreds: the first ones by name (the path in the tooltip), the rest in Assets, Used, Excluded,
-	// which searches, sorts and removes exclusions
-	const bool bAssets = Id == FName {TEXT("ExcludedAssets")};
-	constexpr int32 MaxAssetRows = 10;
-	const int32 NumRows = bAssets ? FMath::Min(Items.Num(), MaxAssetRows) : Items.Num();
-	for (int32 Index = 0; Index < NumRows; ++Index) {
-		const FString Item = Items[Index];
-		const FString Shown = bAssets ? FPackageName::GetShortName(FSoftObjectPath {Item}.GetLongPackageName()) : Item;
+	const TSharedRef<SVerticalBox> Entries = SNew(SVerticalBox);
+	if (Items.Num() >= PjcSettingsMinSearch) {
+		const FString Hint = FString::Printf(TEXT("Search %s %s"), *PjcFormat::Count(Items.Num()), *Label.ToLower());
 		// clang-format off
-		// the row fills the panel: a left aligned row keeps the width it had first, so its text would not wrap again on resize
-		Rows->AddSlot().AutoHeight().HAlign(HAlign_Fill).Padding(FMargin {14.0f + Indent, 1.0f, 6.0f, 1.0f})
+		Rows->AddSlot().AutoHeight().Padding(FMargin {8.0f + PjcSettingsArrowWidth, 2.0f, 8.0f, 4.0f})
 		[
-			SNew(SBorder)
-			.BorderImage(PjcShim::GetBrush(TEXT("ToolPanel.DarkGroupBorder")))
-			.Padding(FMargin {6.0f, 1.0f, 2.0f, 1.0f})
-			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(Item)))
+			SNew(SSearchBox)
+			.Style(&PjcShim::GetSearchBoxStyle())
+			.InitialText(FText::FromString(ListSearch.FindRef(Id)))
+			.HintText(FText::FromString(Hint))
+			.OnTextChanged_Lambda([this, Id, List, Entries](const FText& Text) {
+				ListSearch.Add(Id, Text.ToString().TrimStartAndEnd());
+				FillEntries(Id, List, Entries);
+			})
+		];
+		// clang-format on
+	}
+	else {
+		ListSearch.Remove(Id);
+	}
+	FillEntries(Id, List, Entries);
+	// clang-format off
+	Rows->AddSlot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 4.0f})
+	[
+		Entries
+	];
+	// clang-format on
+	return Rows;
+}
+
+void SPjcScanSettings::FillEntries(const FName Id, FDraftList List, const TSharedRef<SVerticalBox>& Rows) {
+	Rows->ClearChildren();
+	const FString Search = ListSearch.FindRef(Id);
+	const TArray<FString> Found = (FPjcScanDraft::Get().*List).FilterByPredicate([&Search](const FString& Entry) {
+		return Search.IsEmpty() || Entry.Contains(Search);
+	});
+	const FMargin Padding {8.0f + PjcSettingsArrowWidth, 0.0f, 8.0f, 0.0f};
+	const FSlateFontInfo Font = FPjcStyles::GetFont("Regular", 9);
+	for (int32 Index = 0; Index < Found.Num() && Index < PjcSettingsMaxEntries; ++Index) {
+		const FString Entry = Found[Index];
+		FString Name;
+		FString Where;
+		SplitEntry(Entry, Name, Where);
+		// clang-format off
+		Rows->AddSlot().AutoHeight().Padding(Padding)
+		[
+			SNew(SBox).MinDesiredHeight(20.0f).ToolTip(PjcWidgets::MakeToolTip(FText::FromString(Entry)))
 			[
 				SNew(SHorizontalBox)
-				// as wide as the column allows, long paths wrap
 				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
 				[
-					SNew(STextBlock)
-					.Text(FText::FromString(Shown))
-					.Font(FontMono())
-					.AutoWrapText(true)
-					.WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
+					SNew(SBox).Clipping(EWidgetClipping::ClipToBounds)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot().AutoWidth()
+						[
+							SNew(STextBlock).Text(FText::FromString(Name)).Font(Font)
+						]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
+						[
+							SNew(STextBlock).Text(FText::FromString(Where)).Font(Font).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						]
+					]
 				]
 				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 				[
@@ -821,10 +903,11 @@ TSharedRef<SWidget> SPjcScanSettings::MakeListRows(
 					.ForegroundColor(FSlateColor::UseForeground())
 #endif
 					.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
-					.ContentPadding(FMargin {4.0f, 0.0f})
+					.ContentPadding(FMargin {4.0f, 2.0f})
+					.Cursor(EMouseCursor::Hand)
 					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Remove"))))
-					.OnClicked_Lambda([this, List, Item]() {
-						(FPjcScanDraft::Get().*List).Remove(Item);
+					.OnClicked_Lambda([List, Entry]() {
+						(FPjcScanDraft::Get().*List).Remove(Entry);
 						FPjcScanDraft::NotifyEdited();
 						return FReply::Handled();
 					})
@@ -839,20 +922,61 @@ TSharedRef<SWidget> SPjcScanSettings::MakeListRows(
 		];
 		// clang-format on
 	}
-	if (Items.Num() > NumRows) {
-		const FString More = FString::Printf(TEXT("and %s more \u00B7 Show in Assets"), *PjcFormat::Count(Items.Num() - NumRows));
+	if (Found.Num() == 0) {
 		// clang-format off
-		Rows->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(FMargin {14.0f + Indent, 2.0f, 6.0f, 2.0f})
+		Rows->AddSlot().AutoHeight().Padding(Padding)
+		[
+			SNew(STextBlock).Text(FText::FromString(TEXT("No match"))).Font(Font).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		];
+		// clang-format on
+	}
+	const int32 NumMore = Found.Num() - PjcSettingsMaxEntries;
+	if (NumMore <= 0) return;
+
+	// Assets lists every excluded asset, with search and sort
+	if (Id == FName {TEXT("ExcludedAssets")}) {
+		// clang-format off
+		Rows->AddSlot().AutoHeight().HAlign(HAlign_Left).Padding(Padding)
 		[
 			SNew(SHyperlink)
-			.Text(FText::FromString(More))
+			.Text(FText::FromString(FString::Printf(TEXT("and %s more \u00B7 Show in Assets"), *PjcFormat::Count(NumMore))))
 			.ToolTip(PjcWidgets::MakeToolTip(TEXT("Show in Assets"), TEXT("Opens Assets, Used, Excluded. Search, sort and remove exclusions there.")))
 			.OnNavigate_Lambda([]() { PjcTabs::ShowSet(PjcTabs::GetMain(), EPjcAssetSet::Excluded); })
 		];
 		// clang-format on
+		return;
 	}
+	// clang-format off
+	Rows->AddSlot().AutoHeight().Padding(Padding)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(FString::Printf(TEXT("and %s more"), *PjcFormat::Count(NumMore))))
+		.Font(Font)
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+	];
+	// clang-format on
+}
 
-	return Rows;
+void SPjcScanSettings::SplitEntry(const FString& Entry, FString& OutName, FString& OutWhere) {
+	OutName = Entry;
+	OutWhere.Reset();
+	// asset and class paths: the object after the dot, its package before it
+	FString Path = Entry;
+	FString Object;
+	const bool bObject = Entry.StartsWith(TEXT("/")) && Entry.Split(TEXT("."), &Path, &Object, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
+	const bool bClass = Entry.StartsWith(TEXT("/Script/"));
+	int32 Slash = INDEX_NONE;
+	if (bObject && bClass) {
+		OutName = Object;
+		OutWhere = Path.Mid(8);
+		return;
+	}
+	if (!Path.FindLastChar(TEXT('/'), Slash)) return;
+
+	OutName = bObject ? Object : Path.Mid(Slash + 1);
+	OutWhere = Path.Left(Slash);
+	OutWhere.RemoveFromStart(TEXT("/Game"));
+	OutWhere.RemoveFromStart(TEXT("/"));
 }
 
 void SPjcScanSettings::GetPickerItems(const FName Id, TArray<FPjcPickerItem>& OutItems) {

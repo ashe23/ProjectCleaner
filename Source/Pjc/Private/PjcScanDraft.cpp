@@ -84,6 +84,19 @@ bool FPjcScanDraft::operator==(const FPjcScanDraft& Other) const {
 	return bScope && bRules && bExcluded && ExcludedAssets == Other.ExcludedAssets;
 }
 
+int32 FPjcScanDraft::GetNumChanged() const {
+	const FPjcScanDraft Defaults;
+	int32 Num = 0;
+	for (const auto Flag :
+		 {&FPjcScanDraft::bScanProjectPlugins,
+		  &FPjcScanDraft::bScanDevelopers,
+		  &FPjcScanDraft::bUnregisteredPrimaryUsed,
+		  &FPjcScanDraft::bCinematicAssetsUsed}) {
+		Num += this->*Flag != Defaults.*Flag ? 1 : 0;
+	}
+	return Num + IgnoredPlugins.Num() + ExcludedFolders.Num() + ExcludedClasses.Num() + ExcludedAssets.Num();
+}
+
 FPjcScanDraft& FPjcScanDraft::Get() {
 	if (!PjcSharedDraft.IsSet()) {
 		PjcSharedDraft = FromSettings();

@@ -49,6 +49,8 @@ class SPjcToolFrame final : public SCompoundWidget
 	TSharedRef<SWidget> MakeStrip();
 	TSharedRef<SWidget> MakeSideColumn(const TSharedRef<SWidget>& Side, const TSharedRef<SWidget>& Content);
 	FOptionalSize GetSideWidth() const;
+	// The results above keep their part of the column
+	FOptionalSize GetSettingsMaxHeight() const;
 	EVisibility GetPanelVisibility() const;
 
 	FName PageName;

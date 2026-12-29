@@ -11,10 +11,12 @@
 
 class SBox;
 class SToolTip;
+class SVerticalBox;
 
 /**
  * Scan settings panel shown by every tool: one line per setting (name, number from the last scan, control), what it
- * does in its tooltip. Edits the shared draft (FPjcScanDraft), Rescan in the scan bar applies it.
+ * does in its tooltip. Lists and the rules that are always on open with their arrow. Edits the shared draft
+ * (FPjcScanDraft), Rescan in the scan bar applies it.
  */
 class SPjcScanSettings final : public SCompoundWidget
 {
@@ -33,6 +35,9 @@ class SPjcScanSettings final : public SCompoundWidget
 	// last scan and the plugin manager, with what each item is
 	static void GetPickerItems(const FName Id, TArray<FPjcPickerItem>& OutItems);
 
+	// An entry of a list as it is shown: the name, and where it is
+	static void SplitEntry(const FString& Entry, FString& OutName, FString& OutWhere);
+
   private:
 
 	using FDraftFlag = bool FPjcScanDraft::*;
@@ -47,33 +52,39 @@ class SPjcScanSettings final : public SCompoundWidget
 	static void ConfirmReset();
 	// A row with words in place of a control, e.g. No plugins
 	TSharedRef<SWidget> MakeNoteRow(const FString& Label, const FString& Note, const FString& Description, const FString& More) const;
-	TSharedRef<SWidget> MakeCategory(const FName Id, const FString& Title, const FString& ToolTip, const TSharedRef<SWidget>& Content) const;
-	TSharedRef<SWidget> MakeRow(
-		const FString& Label,
-		const FString& Value,
-		const TSharedRef<SWidget>& Control,
-		const TSharedRef<SToolTip>& ToolTip,
-		const bool bChanged,
-		const bool bDim,
-		const float Indent = 0.0f,
-		const TSharedPtr<SWidget>& Extra = nullptr
-	) const;
+	struct FRow
+	{
+		FString Label;
+		FString Value;
+		TSharedPtr<SWidget> Control;
+		// Before the value
+		TSharedPtr<SWidget> Extra;
+		TSharedPtr<SToolTip> ToolTip;
+		// Edited, not scanned yet: marked
+		bool bEdited = false;
+		bool bDim = false;
+		float Indent = 0.0f;
+		// Shows or hides the rows under it, with an arrow before the label
+		FSimpleDelegate OnFold;
+		bool bOpen = false;
+	};
+	static TSharedRef<SWidget> MakeRow(const FRow& Row);
+	static TSharedRef<SWidget> MakeSection(const FString& Title, const FString& ToolTip, const TSharedRef<SWidget>& Content);
 	TSharedRef<SWidget>
 	MakeFixedRow(const FString& Label, const int32 Num, const FString& What, const FString& Description, const FString& Extra = FString {}) const;
 	TSharedRef<SWidget> MakeSwitchRow(const FString& Label, FDraftFlag Flag, const int32 Num, const FString& Description, const FString& More);
-	TSharedRef<SWidget> MakeListRows(
-		const FName Id,
-		const FString& Label,
-		FDraftList List,
-		const FString& Placeholder,
-		const FString& Description,
-		const float Indent = 0.0f
-	);
+	TSharedRef<SWidget> MakeListRows(const FName Id, const FString& Label, FDraftList List, const FString& Placeholder, const FString& Description);
+	// Entries of an open list that match its search
+	void FillEntries(const FName Id, FDraftList List, const TSharedRef<SVerticalBox>& Rows);
 
 	FSimpleDelegate OnClose;
 	FName FoldKey;
 	bool bFolded = false;
+	TSharedPtr<SBox> Head;
 	TSharedPtr<SBox> Body;
+	bool bRulesOpen = false;
+	TSet<FName> OpenLists;
+	TMap<FName, FString> ListSearch;
 	FDelegateHandle ScanFinishedHandle;
 	FDelegateHandle DraftEditedHandle;
 

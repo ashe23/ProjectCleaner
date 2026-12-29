@@ -13,7 +13,6 @@
 #include "Runtime/Launch/Resources/Version.h"
 // Engine Headers
 #include "Framework/Docking/TabManager.h"
-#include "HAL/PlatformProperties.h"
 #include "Misc/Paths.h"
 #include "Styling/CoreStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -30,6 +29,10 @@ namespace
 	FLinearColor PjcOverviewMarked() {
 		return PjcWidgets::GetColor("ProjectCleaner.Color.Marked");
 	}
+
+	// columns of the rows: the arrow before the name, the size at the end
+	constexpr float PjcOverviewArrowWidth = 16.0f;
+	constexpr float PjcOverviewSizeWidth = 64.0f;
 }	// namespace
 
 void SPjcOverviewPanel::Construct(const FArguments& InArgs) {
@@ -101,54 +104,78 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 	const FLinearColor ColorUsed = PjcWidgets::GetColor("ProjectCleaner.Color.UsedFill");
 	const FLinearColor ColorReview = PjcWidgets::GetColor("ProjectCleaner.Color.ReviewFill");
 	const FLinearColor ColorUnused = PjcWidgets::GetColor("ProjectCleaner.Color.UnusedFill");
-	const FSlateColor Plain = FSlateColor::UseForeground();
-	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
-
-	// clang-format off
-	const FString EditorOnly = Overview.EditorOnly.Num > 0 ? FString::Printf(TEXT(" Editor only: %s."), *PjcFormat::Count(Overview.EditorOnly.Num)) : FString {};
-	const FString UsedTip = TEXT("Used by the game or the editor. Reasons are listed below.") + EditorOnly;
-	const TCHAR* ReviewTip = TEXT("Possibly used. For example, unused assets packaged by last cook, or GameplayCue notifies that are never ")
-		TEXT("triggered. Clean project keeps them and the unused assets they use.");
-	const TCHAR* UnusedTip = TEXT("Not used. Clean project deletes them.");
-	// clang-format on
-	const FString ClickTip = TEXT("Click to list them on the right");
 
 	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-	const auto AddRow = [this, &Rows, &All, &ClickTip](
-							const FString& Name,
-							const FLinearColor& Swatch,
-							const FPjcOverview::FTotal& Total,
-							const FSlateColor& NumberColor,
-							const FString& ToolTip,
-							const EPjcAssetSet Set,
-							const FString& RowClickTip = FString {}
-						) {
-		const FString Size = Total.Num > 0 ? PjcFormat::Size(Total.Size) : FString {};
-		const FString Share = Total.Num > 0 ? PjcFormat::Percent(Total.Size, All.Size) : FString {};
-		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this, Set]() {
+	const auto MakeStatusRow = [this, &All](
+								   const FString& Name,
+								   const FLinearColor& Swatch,
+								   const FPjcOverview::FTotal& Total,
+								   const FString& ToolTip,
+								   const EPjcAssetSet Set,
+								   const TCHAR* ClickTip
+							   ) {
+		FRow Row;
+		Row.Name = Name;
+		Row.Swatch = Swatch;
+		Row.Number = PjcFormat::Count(Total.Num);
+		Row.Size = PjcFormat::Size(Total.Size);
+		Row.ToolTip = PjcWidgets::MakeToolTip(Name, ToolTip, PjcFormat::Percent(Total.Size, All.Size) + TEXT(" of the size\n") + ClickTip);
+		Row.OnClick = FSimpleDelegate::CreateLambda([this, Set]() {
 			OnShowSet.ExecuteIfBound(Set, EPjcUsageReason::None);
 		});
-		const TAttribute<bool> IsOn = TAttribute<bool>::Create([this, Set]() {
+		Row.IsOn = TAttribute<bool>::Create([this, Set]() {
 			return IsSetShown.IsBound() && IsSetShown.Execute(Set, EPjcUsageReason::None);
 		});
-		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(Name, ToolTip, RowClickTip.IsEmpty() ? ClickTip : RowClickTip);
-		// clang-format off
-		Rows->AddSlot().AutoHeight()
-		[
-			MakeRow(Swatch, Name, PjcFormat::Count(Total.Num), NumberColor, Size, Share, Tip, OnClick, IsOn)
-		];
-		// clang-format on
+		return Row;
 	};
-	const FSlateColor ReviewNumber = Overview.Review.Num > 0 ? FSlateColor {PjcWidgets::GetColor("ProjectCleaner.Color.Review")} : Muted;
-	const FSlateColor UnusedNumber = Overview.Unused.Num > 0 ? FSlateColor {PjcWidgets::GetColor("ProjectCleaner.Color.Red")} : Muted;
+	const TCHAR* ListTip = TEXT("Click to list them on the right");
+
+	FRow Unused
+		= MakeStatusRow(TEXT("Unused"), ColorUnused, Overview.Unused, TEXT("Not used. Clean project deletes them."), EPjcAssetSet::Unused, ListTip);
+	if (Overview.Unused.Num > 0) {
+		Unused.NumberColor = PjcWidgets::GetColor("ProjectCleaner.Color.Red");
+	}
+	AddRow(Rows, Unused);
+
+	if (Overview.Review.Num > 0) {
+		FRow Review = MakeStatusRow(
+			TEXT("Review"),
+			ColorReview,
+			Overview.Review,
+			TEXT("Possibly used. Clean project keeps them."),
+			EPjcAssetSet::Review,
+			TEXT("Click to open them in Issues")
+		);
+		Review.Name += TEXT(" \u203A");
+		Review.NumberColor = PjcWidgets::GetColor("ProjectCleaner.Color.Review");
+		AddRow(Rows, Review);
+	}
+
 	// Editor only is part of Used: its assets show under Editor assets and as Used, not shipped
-	FPjcOverview::FTotal Used = Overview.Used;
-	Used.Num += Overview.EditorOnly.Num;
-	Used.Size += Overview.EditorOnly.Size;
-	AddRow(TEXT("Used"), ColorUsed, Used, Plain, UsedTip, EPjcAssetSet::Used);
-	AddReasonRows(Rows);
-	AddRow(TEXT("Review"), ColorReview, Overview.Review, ReviewNumber, ReviewTip, EPjcAssetSet::Review, TEXT("Click to open them in Issues"));
-	AddRow(TEXT("Unused"), ColorUnused, Overview.Unused, UnusedNumber, UnusedTip, EPjcAssetSet::Unused);
+	FPjcOverview::FTotal UsedTotal = Overview.Used;
+	UsedTotal.Num += Overview.EditorOnly.Num;
+	UsedTotal.Size += Overview.EditorOnly.Size;
+	const FString EditorOnly
+		= Overview.EditorOnly.Num > 0 ? FString::Printf(TEXT(" Editor only: %s."), *PjcFormat::Count(Overview.EditorOnly.Num)) : FString {};
+	FRow Used = MakeStatusRow(TEXT("Used"), ColorUsed, UsedTotal, TEXT("Used by the game or the editor.") + EditorOnly, EPjcAssetSet::Used, ListTip);
+	// a listed reason whose own row is hidden marks Used
+	Used.IsOn = TAttribute<bool>::Create([this]() {
+		if (!IsSetShown.IsBound()) return false;
+		if (IsSetShown.Execute(EPjcAssetSet::Used, EPjcUsageReason::None)) return true;
+
+		return !bReasonsOpen && Overview.Reasons.ContainsByPredicate([this](const FPjcOverview::FReason& Reason) {
+			return Reason.Reason != EPjcUsageReason::None && IsSetShown.Execute(EPjcAssetSet::Used, Reason.Reason);
+		});
+	});
+	Used.bOpen = bReasonsOpen;
+	if (Overview.Reasons.Num() > 0) {
+		Used.OnFold = FSimpleDelegate::CreateLambda([this]() {
+			bReasonsOpen = !bReasonsOpen;
+			Rebuild();
+		});
+	}
+	AddRow(Rows, Used);
+	if (bReasonsOpen) AddReasonRows(Rows);
 
 	// storage by size
 	TArray<PjcWidgets::FBarSegment> Segments;
@@ -159,18 +186,31 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 		const FString Sizes = FString::Printf(TEXT("%s \u00B7 %s"), *PjcFormat::Size(Total.Size), *PjcFormat::Percent(Total.Size, All.Size));
 		Segment.ToolTip = PjcWidgets::MakeToolTip(Label, Sizes + TEXT(" \u00B7 ") + PjcFormat::Plural(Total.Num, TEXT("asset")));
 	};
-	AddSegment(TEXT("Used"), Used, ColorUsed);
+	AddSegment(TEXT("Used"), UsedTotal, ColorUsed);
 	AddSegment(TEXT("Review"), Overview.Review, ColorReview);
 	AddSegment(TEXT("Unused"), Overview.Unused, ColorUnused);
 
-	const FString Totals = FString::Printf(TEXT("%s \u00B7 %s"), *PjcFormat::Count(All.Num), *PjcFormat::Size(All.Size));
 	// clang-format off
 	return MakeCard(
 		TEXT("Assets"),
-		SNew(STextBlock)
-		.Text(FText::FromString(Totals))
-		.Font(PjcWidgets::GetFontMono(9))
-		.ToolTip(PjcWidgets::MakeToolTip(TEXT("Assets"), TEXT("All scanned assets and their size on disk. Redirectors are not counted."))),
+		SNew(SHorizontalBox)
+		.ToolTip(PjcWidgets::MakeToolTip(TEXT("Assets"), TEXT("All scanned assets and their size on disk. Redirectors are not counted.")))
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(STextBlock).Text(FText::FromString(TEXT("Total"))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+		]
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
+		[
+			SNew(STextBlock).Text(FText::FromString(PjcFormat::Count(All.Num))).Font(PjcWidgets::GetFontMono(9))
+		]
+		// over the sizes of the rows
+		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 6.0f, 0.0f})
+		[
+			SNew(SBox).WidthOverride(PjcOverviewSizeWidth).HAlign(HAlign_Right)
+			[
+				SNew(STextBlock).Text(FText::FromString(PjcFormat::Size(All.Size))).Font(PjcWidgets::GetFontMono(9))
+			]
+		],
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
 		[
@@ -185,8 +225,7 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 }
 
 void SPjcOverviewPanel::AddReasonRows(const TSharedRef<SVerticalBox>& Rows) {
-	// why used: the assets where a chain starts by their reason, then everything they
-	// reference as Dependencies, Other last. Compact: small, under the Used name
+	// why used: the assets where a chain starts by their reason, then everything they reference as Dependencies, Other last
 	TArray<FPjcOverview::FReason> Sorted = Overview.Reasons;
 	Sorted.Sort([](const FPjcOverview::FReason& A, const FPjcOverview::FReason& B) {
 		const int32 RankA = GetReasonRank(A.Reason);
@@ -194,17 +233,16 @@ void SPjcOverviewPanel::AddReasonRows(const TSharedRef<SVerticalBox>& Rows) {
 		return RankA != RankB ? RankA < RankB : A.Total.Num > B.Total.Num;
 	});
 
-	const int64 AllSize = Overview.All.Size;
-	for (const FPjcOverview::FReason& Row : Sorted) {
-		if (Row.Total.Num == 0) continue;
+	for (const FPjcOverview::FReason& Each : Sorted) {
+		if (Each.Total.Num == 0) continue;
 
 		FString Name;
 		FString Description;
 		FLinearColor Color;
-		GetReasonInfo(Row.Reason, Name, Description, Color);
+		GetReasonInfo(Each.Reason, Name, Description, Color);
+		FString More = PjcFormat::Percent(Each.Total.Size, Overview.All.Size) + TEXT(" of the size\n");
 		// Dependencies: which chains they belong to
-		FString More;
-		if (Row.Reason == EPjcUsageReason::Dependency) {
+		if (Each.Reason == EPjcUsageReason::Dependency) {
 			TArray<FString> Parts;
 			for (const FPjcOverview::FReason& Chain : Overview.DependencyChains) {
 				FString ChainName;
@@ -213,73 +251,25 @@ void SPjcOverviewPanel::AddReasonRows(const TSharedRef<SVerticalBox>& Rows) {
 				GetReasonInfo(Chain.Reason, ChainName, ChainTip, ChainColor);
 				Parts.Add(ChainName.ToLower() + TEXT(" ") + PjcFormat::Count(Chain.Total.Num));
 			}
-			More = TEXT("Through ") + FString::Join(Parts, TEXT(" \u00B7 ")) + TEXT("\n");
+			More += TEXT("Through ") + FString::Join(Parts, TEXT(" \u00B7 ")) + TEXT("\n");
 		}
-		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(Name, Description, More + TEXT("Click to list them on the right"));
-		const EPjcUsageReason Reason = Row.Reason;
-		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this, Reason]() {
+
+		const EPjcUsageReason Reason = Each.Reason;
+		FRow Row;
+		Row.bInner = true;
+		Row.Name = Name;
+		Row.Swatch = Color;
+		Row.Number = PjcFormat::Count(Each.Total.Num);
+		Row.NumberColor = FSlateColor::UseSubduedForeground();
+		Row.Size = PjcFormat::Size(Each.Total.Size);
+		Row.ToolTip = PjcWidgets::MakeToolTip(Name, Description, More + TEXT("Click to list them on the right"));
+		Row.OnClick = FSimpleDelegate::CreateLambda([this, Reason]() {
 			OnShowSet.ExecuteIfBound(EPjcAssetSet::Used, Reason);
 		});
-		const TAttribute<bool> IsOn = TAttribute<bool>::Create([this, Reason]() {
+		Row.IsOn = TAttribute<bool>::Create([this, Reason]() {
 			return IsSetShown.IsBound() && IsSetShown.Execute(EPjcAssetSet::Used, Reason);
 		});
-		const FSlateColor Muted = FSlateColor::UseSubduedForeground();
-		// clang-format off
-		const TSharedRef<SWidget> Line = SNew(SBox).Padding(FMargin {6.0f, 1.0f}).MinDesiredHeight(18.0f).VAlign(VAlign_Center)
-			[
-				SNew(SHorizontalBox)
-				// the dot under the Used name
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {16.0f, 0.0f, 6.0f, 0.0f})
-				[
-					PjcWidgets::MakeSwatch(Color, 6.0f)
-				]
-				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(FText::FromString(Name)).Font(FPjcStyles::GetFont("Regular", 9)).ColorAndOpacity(Muted)
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
-				[
-					SNew(STextBlock).Text(FText::FromString(PjcFormat::Count(Row.Total.Num))).Font(PjcWidgets::GetFontMono(9)).ColorAndOpacity(Muted)
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
-				[
-					SNew(SBox).WidthOverride(64.0f).HAlign(HAlign_Right)
-					[
-						SNew(STextBlock).Text(FText::FromString(PjcFormat::Size(Row.Total.Size))).Font(PjcWidgets::GetFontMono(8)).ColorAndOpacity(Muted)
-					]
-				]
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 0.0f, 0.0f})
-				[
-					SNew(SBox).WidthOverride(34.0f).HAlign(HAlign_Right)
-					[
-						SNew(STextBlock).Text(FText::FromString(PjcFormat::Percent(Row.Total.Size, AllSize))).Font(PjcWidgets::GetFontMono(8)).ColorAndOpacity(Muted)
-					]
-				]
-			];
-		Rows->AddSlot().AutoHeight()
-		[
-			SNew(SBorder)
-			.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor_Lambda([IsOn]() { return IsOn.Get() ? PjcOverviewMarked() : FLinearColor::Transparent; })
-			.Padding(0.0f)
-			[
-				SNew(SButton)
-#if ENGINE_MAJOR_VERSION < 5
-				.ForegroundColor(FSlateColor::UseForeground())
-#endif
-				.ButtonStyle(&FPjcStyles::Get().GetWidgetStyle<FButtonStyle>("ProjectCleaner.Button.Row"))
-				.ContentPadding(FMargin {0.0f})
-				.ToolTip(Tip)
-				.OnClicked_Lambda([OnClick]() {
-					OnClick.ExecuteIfBound();
-					return FReply::Handled();
-				})
-				[
-					Line
-				]
-			]
-		];
-		// clang-format on
+		AddRow(Rows, Row);
 	}
 }
 
@@ -290,93 +280,79 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeIssues() {
 	{
 		FString Title;
 		int32 Num;
-		// what to do with them, after the number
-		FString What;
 		FString ToolTip;
-		// Issues category, -1 for the assets the last delete could not remove
-		int32 Category;
+		EPjcIssueCategory Category;
 	};
 	const FString ExternalExample = Result.FilesExternal.Num() > 0 ? TEXT(", e.g. ") + FPaths::GetCleanFilename(Result.FilesExternal[0]) : FString {};
 	const FString KeptText = PjcFormat::Count(Result.FilesExternalKept.Num());
 	const FString ExternalKept = FString::Printf(TEXT(" %s more are kept. The project uses them, or settings exclude them."), *KeptText);
 	const FString ExternalTip = TEXT("Files in content folders that the engine does not use") + ExternalExample + TEXT(".") + ExternalKept;
-	const FString ExternalWhat = TEXT("to review \u00B7 ") + KeptText + TEXT(" kept");
 	// clang-format off
 	const TCHAR* RedirectorsTip = TEXT("Left after assets are renamed or moved. ")
 		TEXT("Fix resaves assets that use the old path and deletes the redirectors.");
 	const TCHAR* CorruptedTip = TEXT("Asset files the engine cannot read.");
-	const TCHAR* EmptyTip = TEXT("Folders without assets or files.");
-	const TCHAR* DeleteFailedTip = TEXT("Unused assets that the last cleanup could not delete. ")
-		TEXT("They are in use, referenced by another asset or blocked by revision control.");
-	const auto ToIndex = [](const EPjcIssueCategory Value) { return static_cast<int32>(Value); };
-	const TCHAR* ReviewTip = TEXT("Possibly used assets. Clean project keeps them until you delete or exclude them.");
 	const TCHAR* CorruptedKeptTip = TEXT("Asset files that are not broken, but this editor cannot read them. Clean project keeps them.");
+	const TCHAR* EmptyTip = TEXT("Folders without assets or files.");
+	const TCHAR* FailedTip = TEXT("Unused assets that the last cleanup could not delete.");
+	// the assets to review are in the part above
 	const TArray<FIssue> Issues {
-		{TEXT("Assets to review"), Overview.Review.Num, TEXT("to decide"), ReviewTip, ToIndex(EPjcIssueCategory::Review)},
-		{TEXT("Redirectors"), Result.Redirectors.Num(), TEXT("to fix"), RedirectorsTip, ToIndex(EPjcIssueCategory::Redirectors)},
-		{TEXT("External files"), Result.FilesExternal.Num(), ExternalWhat, ExternalTip, ToIndex(EPjcIssueCategory::External)},
-		{TEXT("Corrupted files"), Result.FilesCorrupted.Num(), TEXT("to delete"), CorruptedTip, ToIndex(EPjcIssueCategory::Corrupted)},
-		{TEXT("Unreadable files"), Result.FilesCorruptedKept.Num(), TEXT("to check"), CorruptedKeptTip, ToIndex(EPjcIssueCategory::Corrupted)},
-		{TEXT("Empty folders"), Result.FoldersEmpty.Num(), TEXT("to delete"), EmptyTip, ToIndex(EPjcIssueCategory::Empty)},
-		{TEXT("Delete failed"), UPjcSubsystem::GetLastCleanupKept().Num(), TEXT("not deleted"), DeleteFailedTip, ToIndex(EPjcIssueCategory::Failed)},
+		{TEXT("Delete failed"), UPjcSubsystem::GetLastCleanupKept().Num(), FailedTip, EPjcIssueCategory::Failed},
+		{TEXT("Corrupted files"), Result.FilesCorrupted.Num(), CorruptedTip, EPjcIssueCategory::Corrupted},
+		{TEXT("Unreadable files"), Result.FilesCorruptedKept.Num(), CorruptedKeptTip, EPjcIssueCategory::Corrupted},
+		{TEXT("Redirectors"), Result.Redirectors.Num(), RedirectorsTip, EPjcIssueCategory::Redirectors},
+		{TEXT("External files"), Result.FilesExternal.Num(), ExternalTip, EPjcIssueCategory::External},
+		{TEXT("Empty folders"), Result.FoldersEmpty.Num(), EmptyTip, EPjcIssueCategory::Empty},
 	};
 	// clang-format on
 
-	// only what was found is listed, nothing found: no card
-	const FSlateColor Warn {PjcWidgets::GetColor("ProjectCleaner.Color.Yellow")};
 	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-	int32 NumFound = 0;
 	for (const auto& Issue : Issues) {
 		if (Issue.Num == 0) continue;
 
-		NumFound += Issue.Num;
-		const int32 Category = Issue.Category;
-		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this, Category]() {
+		const EPjcIssueCategory Category = Issue.Category;
+		FRow Row;
+		Row.Name = Issue.Title;
+		Row.Number = PjcFormat::Count(Issue.Num);
+		Row.NumberColor = PjcWidgets::GetColor("ProjectCleaner.Color.Yellow");
+		Row.bLink = true;
+		Row.ToolTip = PjcWidgets::MakeToolTip(Issue.Title, Issue.ToolTip, TEXT("Click to open them in Issues"));
+		Row.OnClick = FSimpleDelegate::CreateLambda([this, Category]() {
 			PjcTabs::ShowIssues(TabManager, static_cast<uint8>(Category));
 		});
-		const FString ClickTip = TEXT("Click to open them in Issues");
-		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(Issue.Title, Issue.ToolTip, ClickTip);
-		// clang-format off
-		Rows->AddSlot().AutoHeight()
-		[
-			MakeRow({}, Issue.Title, PjcFormat::Count(Issue.Num), Warn, Issue.What, TEXT("\u203A"), Tip, OnClick, false, 0.0f)
-		];
-		// clang-format on
+		AddRow(Rows, Row);
 	}
-	if (NumFound == 0) return SNullWidget::NullWidget;
+	const bool bNone = Rows->NumSlots() == 0;
 
 	// clang-format off
 	return MakeCard(
 		TEXT("Issues"),
 		SNew(STextBlock)
-		.Text(FText::FromString(PjcFormat::Count(NumFound) + TEXT(" to look at")))
-		.Font(PjcWidgets::GetFontMono(9)),
-		Rows,
-		FPjcStyles::Get().GetBrush("ProjectCleaner.Icon.Warning"),
-		PjcWidgets::GetColor("ProjectCleaner.Color.Yellow")
+		.Text(FText::FromString(bNone ? TEXT("None") : TEXT("")))
+		.ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Ok")),
+		bNone ? SNullWidget::NullWidget : StaticCastSharedRef<SWidget>(Rows)
 	);
 	// clang-format on
 }
 
 TSharedRef<SWidget> SPjcOverviewPanel::MakeShipped() {
-	const FString Where = TEXT("Project Cleaner reads the last cook of each platform from Saved/Cooked/[Platform]/[Project]/Metadata. ")
-		TEXT("For a cook from a build machine, set its Metadata folder in Project Settings > Plugins > Project Cleaner > Cook Check.");
-	if (Cooks.Num() == 0) {
-#if ENGINE_MAJOR_VERSION >= 5
-		const FString HowTo = FString::Printf(TEXT("Platforms \u203A %s \u203A Cook Content"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()));
-#else
-		const FString HowTo = FString::Printf(TEXT("File \u203A Cook Content for %s"), ANSI_TO_TCHAR(FPlatformProperties::IniPlatformName()));
-#endif
-		const FString Optional
-			= TEXT("Optional. Shows what a cook includes, for projects that ship a game. To see it, cook the project (") + HowTo + TEXT(").");
+	if (Cooks.Num() == 0) return SNullWidget::NullWidget;
+
+	// one platform: its name and age next to the heading; more: a row for each, the picked one with its numbers
+	if (Cooks.Num() == 1) {
+		const FCook& Cook = Cooks[0];
+		FString State;
+		FString StateTip;
+		const bool bUpToDate = GetCookState(Cook, State, StateTip);
+		const FString When = Cook.Platform + TEXT(" \u00B7 ") + FormatAgo(Cook.Time) + (bUpToDate ? FString {} : TEXT(" \u00B7 ") + State);
+		const FString Title = Cook.Platform + TEXT(" \u00B7 last cook ") + FormatCookTime(Cook.Time, true);
 		// clang-format off
 		return MakeCard(
-			TEXT("Shipped"),
+			TEXT("Last cook"),
 			SNew(STextBlock)
-			.Text(FText::FromString(TEXT("No cook found \u00B7 optional")))
-			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-			.ToolTip(PjcWidgets::MakeToolTip(TEXT("No cook found"), Optional, Where)),
-			SNullWidget::NullWidget
+			.Text(FText::FromString(When))
+			.ToolTip(PjcWidgets::MakeToolTip(Title, StateTip, Cook.File))
+			.ColorAndOpacity(bUpToDate ? FSlateColor::UseSubduedForeground() : FSlateColor {PjcWidgets::GetColor("ProjectCleaner.Color.Yellow")}),
+			MakeCookNumbers(Cook)
 		);
 		// clang-format on
 	}
@@ -390,23 +366,16 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeShipped() {
 		];
 		// clang-format on
 	}
-	const FString NumPlatforms = Cooks.Num() > 1 ? PjcFormat::Count(Cooks.Num()) + TEXT(" platforms") : FString {};
-
 	// clang-format off
 	return MakeCard(
-		TEXT("Shipped"),
-		SNew(STextBlock).Text(FText::FromString(NumPlatforms)).Font(PjcWidgets::GetFontMono(9)),
+		TEXT("Last cook"),
+		SNew(STextBlock)
+		.Text(FText::FromString(PjcFormat::Count(Cooks.Num()) + TEXT(" platforms")))
+		.ColorAndOpacity(FSlateColor::UseSubduedForeground()),
 		SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight()
+		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
 		[
 			Platforms
-		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 4.0f, 0.0f, 8.0f})
-		[
-			SNew(SBox).HeightOverride(1.0f)
-			[
-				SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Line"))
-			]
 		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -416,64 +385,35 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeShipped() {
 	// clang-format on
 }
 
+bool SPjcOverviewPanel::GetCookState(const FCook& Cook, FString& OutState, FString& OutToolTip) {
+	if (!Cook.Shipped.IsSet()) {
+		OutState = TEXT("not readable");
+		OutToolTip = TEXT("Its asset registry could not be read. It may come from another engine version.");
+		return false;
+	}
+	const int32 NumChanged = Cook.Shipped->NumChanged;
+	const int32 NumDeleted = Cook.Shipped->NumDeleted;
+	if (NumChanged == 0 && NumDeleted == 0) {
+		OutState = TEXT("up to date");
+		OutToolTip = TEXT("No scanned asset was saved, added or deleted since this cook.");
+		return true;
+	}
+	TArray<FString> Since;
+	if (NumChanged > 0) Since.Add(FString::Printf(TEXT("%s saved or added"), *PjcFormat::Count(NumChanged)));
+	if (NumDeleted > 0) Since.Add(FString::Printf(TEXT("%s deleted"), *PjcFormat::Count(NumDeleted)));
+	OutState = TEXT("out of date");
+	OutToolTip = FString::Join(Since, TEXT(", ")) + TEXT(" since this cook. Its numbers can be out of date. Cook again for current numbers.");
+	return false;
+}
+
 TSharedRef<SWidget> SPjcOverviewPanel::MakeCookRow(const int32 Index) {
 	const FCook& Cook = Cooks[Index];
-	const bool bRead = Cook.Shipped.IsSet();
-	const int32 NumChanged = bRead ? Cook.Shipped->NumChanged : 0;
-	const int32 NumDeleted = bRead ? Cook.Shipped->NumDeleted : 0;
-	const bool bUpToDate = bRead && NumChanged == 0 && NumDeleted == 0;
-
-	FString State = TEXT("not readable");
-	FString StateTip = TEXT("Its asset registry could not be read. It may come from another engine version.");
-	FLinearColor StateColor = PjcWidgets::GetColor("ProjectCleaner.Color.Yellow");
-	if (bUpToDate) {
-		State = TEXT("up to date");
-		StateTip = TEXT("No scanned asset was saved, added or deleted since this cook.");
-		StateColor = PjcWidgets::GetColor("ProjectCleaner.Color.Ok");
-	}
-	else if (bRead) {
-		TArray<FString> Since;
-		if (NumChanged > 0) Since.Add(FString::Printf(TEXT("%s saved or added"), *PjcFormat::Count(NumChanged)));
-		if (NumDeleted > 0) Since.Add(FString::Printf(TEXT("%s deleted"), *PjcFormat::Count(NumDeleted)));
-		State = TEXT("out of date");
-		StateTip = FString::Join(Since, TEXT(", ")) + TEXT(" since this cook. Its numbers can be out of date. Cook again for current numbers.");
-	}
-	const bool bMany = Cooks.Num() > 1;
+	FString State;
+	FString StateTip;
+	const bool bUpToDate = GetCookState(Cook, State, StateTip);
+	const FLinearColor StateColor = PjcWidgets::GetColor(bUpToDate ? "ProjectCleaner.Color.Ok" : "ProjectCleaner.Color.Yellow");
 	const FString Title = Cook.Platform + TEXT(" \u00B7 last cook ") + FormatCookTime(Cook.Time, true);
-	const FString More = Cook.File + (bMany ? TEXT("\nClick to show its numbers") : TEXT(""));
-	const FString When = FormatCookTime(Cook.Time, false) + TEXT(" \u00B7 ") + FormatAgo(Cook.Time);
-
-	// clang-format off
-	const TSharedRef<SWidget> Line = SNew(SBox).Padding(FMargin {6.0f, 2.0f}).MinDesiredHeight(22.0f).VAlign(VAlign_Center)
-		[
-			// platform and state keep their width, the time is cut when the column is narrow
-			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(STextBlock).Text(FText::FromString(Cook.Platform)).Font(FPjcStyles::GetFont("Bold", 9))
-			]
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
-			[
-				SNew(STextBlock).Text(FText::FromString(State)).ColorAndOpacity(StateColor)
-			]
-			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).HAlign(HAlign_Right).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
-			[
-				SNew(SBox).Clipping(EWidgetClipping::ClipToBounds)
-				[
-					SNew(STextBlock).Text(FText::FromString(When)).Font(PjcWidgets::GetFontMono(8)).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-				]
-			]
-		];
-	// clang-format on
-	const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(Title, StateTip, More);
-	if (!bMany) {
-		// clang-format off
-		return SNew(SBox).ToolTip(Tip)
-			[
-				Line
-			];
-		// clang-format on
-	}
+	const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(Title, StateTip, Cook.File + TEXT("\nClick to show its numbers"));
 
 	// clang-format off
 	return SNew(SBorder)
@@ -487,6 +427,7 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookRow(const int32 Index) {
 #endif
 			.ButtonStyle(&FPjcStyles::Get().GetWidgetStyle<FButtonStyle>("ProjectCleaner.Button.Row"))
 			.ContentPadding(FMargin {0.0f})
+			.Cursor(EMouseCursor::Hand)
 			.ToolTip(Tip)
 			.OnClicked_Lambda([this, Index]() {
 				SelectedCook = Index;
@@ -494,7 +435,26 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookRow(const int32 Index) {
 				return FReply::Handled();
 			})
 			[
-				Line
+				// platform and state keep their width, the time is cut when the column is narrow
+				SNew(SBox).Padding(FMargin {6.0f, 2.0f}).MinDesiredHeight(22.0f).VAlign(VAlign_Center)
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {PjcOverviewArrowWidth, 0.0f, 0.0f, 0.0f})
+					[
+						SNew(STextBlock).Text(FText::FromString(Cook.Platform))
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
+					[
+						SNew(STextBlock).Text(FText::FromString(State)).ColorAndOpacity(StateColor)
+					]
+					+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).HAlign(HAlign_Right).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
+					[
+						SNew(SBox).Clipping(EWidgetClipping::ClipToBounds)
+						[
+							SNew(STextBlock).Text(FText::FromString(FormatAgo(Cook.Time))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						]
+					]
+				]
 			]
 		];
 	// clang-format on
@@ -513,45 +473,10 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 	}
 
 	const FPjcOverview::FShipped& Ship = Cook.Shipped.GetValue();
-	const int64 AllSize = Ship.Shipped.Size + Ship.UnusedShipped.Size + Ship.UsedNotShipped.Size + Ship.Unused.Size;
-	const FLinearColor ShipColor = PjcWidgets::GetColor("ProjectCleaner.Color.ShipFill");
-	const FLinearColor KeepColor = PjcWidgets::GetColor("ProjectCleaner.Color.KeepFill");
-	const FLinearColor WarnColor = PjcWidgets::GetColor("ProjectCleaner.Color.Yellow");
-	const FLinearColor UnusedColor = PjcWidgets::GetColor("ProjectCleaner.Color.UnusedFill");
-
-	// bar by editor size
-	TArray<PjcWidgets::FBarSegment> Segments;
-	const auto AddSegment = [&Segments, AllSize](const FString& Label, const FPjcOverview::FTotal& Total, const FLinearColor& Color) {
-		PjcWidgets::FBarSegment& Segment = Segments.AddDefaulted_GetRef();
-		Segment.Value = static_cast<double>(Total.Size);
-		Segment.Color = Color;
-		const FString NumText = PjcFormat::Plural(Total.Num, TEXT("asset"));
-		const FString PercentText = PjcFormat::Percent(Total.Size, AllSize);
-		const FString Sizes = FString::Printf(TEXT("%s \u00B7 %s in the editor (%s)"), *NumText, *PjcFormat::Size(Total.Size), *PercentText);
-		Segment.ToolTip = PjcWidgets::MakeToolTip(Label, Sizes);
-	};
-	AddSegment(TEXT("Shipped"), Ship.Shipped, ShipColor);
-	AddSegment(TEXT("Unused, shipped"), Ship.UnusedShipped, WarnColor);
-	AddSegment(TEXT("Used, not shipped"), Ship.UsedNotShipped, KeepColor);
-	AddSegment(TEXT("Unused"), Ship.Unused, UnusedColor);
-
-	const FSlateColor Plain = FSlateColor::UseForeground();
+	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
 	const TSharedRef<SVerticalBox> Rows = SNew(SVerticalBox);
-	const auto AddRow = [&Rows](const TSharedRef<SWidget>& Row) {
-		// clang-format off
-		Rows->AddSlot().AutoHeight()
-		[
-			Row
-		];
-		// clang-format on
-	};
 
 	// shipped: cooked size and what else the cook packaged in the tooltip
-	TArray<FString> RootLines;
-	for (int32 Index = 0; Index < Ship.OutsideRoots.Num() && Index < 8; ++Index) {
-		RootLines.Add(FString::Printf(TEXT("%s: %s"), *Ship.OutsideRoots[Index].Key, *PjcFormat::Count(Ship.OutsideRoots[Index].Value)));
-	}
-	const int32 NumShipped = Ship.Shipped.Num + Ship.UnusedShipped.Num;
 	const int64 SizeShippedEditor = Ship.Shipped.Size + Ship.UnusedShipped.Size;
 	const FString ShipCooked = PjcFormat::Size(Ship.ShippedCooked + Ship.UnusedShippedCooked);
 	const FString ShipWhere = FString::Printf(TEXT("Included in the game for %s. %s cooked, "), *Cook.Platform, *ShipCooked);
@@ -561,34 +486,37 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 	if (Ship.NumGenerated > 0) {
 		Also += FString::Printf(TEXT("\n%s generated packages (World Partition cells and others)"), *PjcFormat::Count(Ship.NumGenerated));
 	}
-	if (RootLines.Num() > 0) {
-		Also += TEXT("\n") + FString::Join(RootLines, TEXT("\n"));
+	for (int32 Index = 0; Index < Ship.OutsideRoots.Num() && Index < 8; ++Index) {
+		Also += FString::Printf(TEXT("\n%s: %s"), *Ship.OutsideRoots[Index].Key, *PjcFormat::Count(Ship.OutsideRoots[Index].Value));
 	}
-	const FString ShipShare = PjcFormat::Percent(SizeShippedEditor, AllSize);
-	const FString ShipSize = PjcFormat::Size(SizeShippedEditor);
-	const TSharedRef<SToolTip> ShipToolTip = PjcWidgets::MakeToolTip(TEXT("Shipped"), ShipTip, Also);
-	AddRow(MakeRow(ShipColor, TEXT("Shipped"), PjcFormat::Count(NumShipped), Plain, ShipSize, ShipShare, ShipToolTip));
+	FRow Shipped;
+	Shipped.Name = TEXT("Shipped");
+	Shipped.Number = PjcFormat::Count(Ship.Shipped.Num + Ship.UnusedShipped.Num);
+	Shipped.Size = PjcFormat::Size(SizeShippedEditor);
+	Shipped.ToolTip = PjcWidgets::MakeToolTip(Shipped.Name, ShipTip, Also);
+	AddRow(Rows, Shipped);
 
 	// used, not shipped: by chain start in the tooltip
 	TArray<FString> ReasonLines;
-	for (const auto& Row : Ship.UsedNotShippedReasons) {
+	for (const auto& Reason : Ship.UsedNotShippedReasons) {
 		FString Name;
 		FString ReasonTip;
 		FLinearColor Color;
-		GetReasonInfo(Row.Reason, Name, ReasonTip, Color);
-		ReasonLines.Add(FString::Printf(TEXT("%s: %s"), *Name, *PjcFormat::Count(Row.Total.Num)));
+		GetReasonInfo(Reason.Reason, Name, ReasonTip, Color);
+		ReasonLines.Add(FString::Printf(TEXT("%s: %s"), *Name, *PjcFormat::Count(Reason.Total.Num)));
 	}
 	const FString NotCooked = TEXT("Used in the editor, or only by content that is not cooked. ");
 	const FString LeftOut = TEXT("For example, editor-only references, or maps and tools that are not cooked.");
-	const TSharedRef<SToolTip> KeepToolTip
-		= PjcWidgets::MakeToolTip(TEXT("Used, not shipped"), NotCooked + LeftOut, FString::Join(ReasonLines, TEXT("\n")));
-	const FString KeepNum = PjcFormat::Count(Ship.UsedNotShipped.Num);
-	const FString KeepSize = PjcFormat::Size(Ship.UsedNotShipped.Size);
-	const FString KeepShare = PjcFormat::Percent(Ship.UsedNotShipped.Size, AllSize);
-	AddRow(MakeRow(KeepColor, TEXT("Used, not shipped"), KeepNum, Plain, KeepSize, KeepShare, KeepToolTip));
+	FRow NotShipped;
+	NotShipped.Name = TEXT("Used, not shipped");
+	NotShipped.Number = PjcFormat::Count(Ship.UsedNotShipped.Num);
+	NotShipped.Size = PjcFormat::Size(Ship.UsedNotShipped.Size);
+	NotShipped.ToolTip = PjcWidgets::MakeToolTip(NotShipped.Name, NotCooked + LeftOut, FString::Join(ReasonLines, TEXT("\n")));
+	AddRow(Rows, NotShipped);
 
 	// unused, shipped: the cook check of this platform
-	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
+	FRow Check;
+	Check.Name = TEXT("Unused, shipped");
 	if (UPjcSubsystem::GetScanResult().CookCheck.PlatformsCookAll.Contains(Cook.Platform)) {
 		// clang-format off
 		const TCHAR* CookAllTip = TEXT("This cook includes almost all project assets, also unused ones. It cannot show which assets ")
@@ -597,111 +525,53 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 			TEXT("packaged build. Turn off Cook everything in the project content directory. Cook again. Without a map list, all maps ")
 			TEXT("are cooked, including template maps (Starter Content).");
 		// clang-format on
-		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(TEXT("Unused, shipped: not checked"), CookAllTip, CookAllHowTo);
-		AddRow(MakeRow(WarnColor, TEXT("Unused, shipped"), TEXT("\u2013"), Muted, TEXT("not checked"), FString {}, Tip, {}, false, 0.0f));
+		Check.Number = TEXT("\u2013");
+		Check.NumberColor = Muted;
+		Check.Size = TEXT("not checked");
+		Check.ToolTip = PjcWidgets::MakeToolTip(TEXT("Unused, shipped: not checked"), CookAllTip, CookAllHowTo);
 	}
 	else if (Ship.UnusedShipped.Num > 0) {
+		// clang-format off
 		const TCHAR* CheckTip = TEXT("Packaged by this cook, but no references were found. The game may load them at runtime. ")
 			TEXT("Clean project keeps them until you review them.");
-		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(TEXT("Unused, shipped"), CheckTip, TEXT("Click to open them in Issues"));
-		const FString CheckNum = TEXT("\u26A0 ") + PjcFormat::Count(Ship.UnusedShipped.Num);
-		const FSlateColor CheckColor {PjcWidgets::GetColor("ProjectCleaner.Color.Review")};
-		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this]() {
+		// clang-format on
+		Check.Number = PjcFormat::Count(Ship.UnusedShipped.Num);
+		Check.NumberColor = PjcWidgets::GetColor("ProjectCleaner.Color.Yellow");
+		Check.Size = PjcFormat::Size(Ship.UnusedShipped.Size);
+		Check.ToolTip = PjcWidgets::MakeToolTip(Check.Name, CheckTip, TEXT("Click to open them in Issues"));
+		Check.OnClick = FSimpleDelegate::CreateLambda([this]() {
 			OnShowSet.ExecuteIfBound(EPjcAssetSet::Review, EPjcUsageReason::CookPackaged);
 		});
-		const TAttribute<bool> IsOn = TAttribute<bool>::Create([this]() {
-			return IsSetShown.IsBound() && IsSetShown.Execute(EPjcAssetSet::Review, EPjcUsageReason::CookPackaged);
-		});
-		const FString CheckSize = PjcFormat::Size(Ship.UnusedShipped.Size);
-		AddRow(MakeRow(WarnColor, TEXT("Unused, shipped"), CheckNum, CheckColor, CheckSize, TEXT("\u203A"), Tip, OnClick, IsOn));
 	}
 	else {
 		const int32 NumNotChecked = UPjcSubsystem::GetScanResult().CookCheck.NumNotChecked;
-		const FString NotCheckedCount = PjcFormat::Count(NumNotChecked);
-		const TCHAR* AgreeText = TEXT("No unused assets in this cook. ") TEXT("Only content of this cook is checked.");
-		const FString NotCheckedTip = TEXT("Unused assets with a newer file date than this cook are not checked: ") + NotCheckedCount + TEXT(". ")
-			+ TEXT("Cook the project again to check them.");
-		const FString Agree = NumNotChecked > 0 ? NotCheckedCount + TEXT(" unused changed since the cook") : TEXT("Scan and cook agree");
-		// clang-format off
-		AddRow(
-			SNew(SBox)
-			.Padding(FMargin {6.0f, 2.0f})
-			.MinDesiredHeight(22.0f)
-			.VAlign(VAlign_Center)
-			.ToolTip(PjcWidgets::MakeToolTip(TEXT("Unused, shipped"), AgreeText, NumNotChecked > 0 ? NotCheckedTip : FString {}))
-			[
-				SNew(SHorizontalBox)
-				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 7.0f, 0.0f})
-				[
-					SNew(SBox).WidthOverride(9.0f).HAlign(HAlign_Center)
-					[
-						SNew(STextBlock).Text(FText::FromString(TEXT("\u2713"))).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Ok"))
-					]
-				]
-				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-				[
-					SNew(STextBlock).Text(FText::FromString(Agree)).ColorAndOpacity(Muted)
-				]
-			]
+		const FString NotCheckedTip = TEXT("Unused assets with a newer file date than this cook are not checked: ") + PjcFormat::Count(NumNotChecked)
+			+ TEXT(". Cook the project again to check them.");
+		Check.Number = TEXT("0");
+		Check.NumberColor = Muted;
+		Check.ToolTip = PjcWidgets::MakeToolTip(
+			Check.Name, TEXT("No unused assets in this cook. Only content of this cook is checked."), NumNotChecked > 0 ? NotCheckedTip : FString {}
 		);
-		// clang-format on
 	}
-
-	// clang-format off
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
-		[
-			PjcWidgets::MakeBar(Segments, 6.0f)
-		]
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			Rows
-		];
-	// clang-format on
+	AddRow(Rows, Check);
+	return Rows;
 }
 
-TSharedRef<SWidget> SPjcOverviewPanel::MakeCard(
-	const FString& Title,
-	const TSharedRef<SWidget>& Value,
-	const TSharedRef<SWidget>& Content,
-	const FSlateBrush* Icon,
-	const TOptional<FLinearColor>& Accent
-) {
-	const TSharedRef<SHorizontalBox> Head = SNew(SHorizontalBox);
-	if (Icon) {
-		// clang-format off
-		Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 6.0f, 0.0f})
-		[
-			SNew(SBox).WidthOverride(16.0f).HeightOverride(16.0f)
-			[
-				SNew(SImage).Image(Icon)
-			]
-		];
-		// clang-format on
-	}
-	// clang-format off
-	const TSharedRef<SWidget> TitleWidget = !Accent.IsSet() ? PjcWidgets::MakeCardTitle(Title) : StaticCastSharedRef<SWidget>(
-		SNew(STextBlock)
-		.Text(FText::FromString(Title.ToUpper()))
-		.Font(FPjcStyles::GetFont("Bold", 8))
-		.ColorAndOpacity(Accent.GetValue())
-	);
-	Head->AddSlot().FillWidth(1.0f).VAlign(VAlign_Center)
-	[
-		TitleWidget
-	];
-	Head->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
-	[
-		Value
-	];
-	// clang-format on
-
+TSharedRef<SWidget> SPjcOverviewPanel::MakeCard(const FString& Title, const TSharedRef<SWidget>& Value, const TSharedRef<SWidget>& Content) {
 	const bool bContent = Content != SNullWidget::NullWidget;
 	// clang-format off
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, bContent ? 6.0f : 0.0f})
 		[
-			Head
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+			[
+				PjcWidgets::MakeCardTitle(Title)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
+			[
+				Value
+			]
 		]
 		+ SVerticalBox::Slot().AutoHeight()
 		[
@@ -710,70 +580,97 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCard(
 	// clang-format on
 }
 
-TSharedRef<SWidget> SPjcOverviewPanel::MakeRow(
-	const TOptional<FLinearColor>& Swatch,
-	const FString& Name,
-	const FString& Number,
-	const FSlateColor& NumberColor,
-	const FString& Size,
-	const FString& Share,
-	const TSharedPtr<SToolTip>& ToolTip,
-	const FSimpleDelegate& OnClick,
-	const TAttribute<bool>& IsOn,
-	const float SizeWidth
-) {
+void SPjcOverviewPanel::AddRow(const TSharedRef<SVerticalBox>& Rows, const FRow& Row) {
+	// clang-format off
+	Rows->AddSlot().AutoHeight()
+	[
+		MakeRow(Row)
+	];
+	// clang-format on
+}
+
+TSharedRef<SWidget> SPjcOverviewPanel::MakeRow(const FRow& Row) {
 	const FSlateColor Muted = FSlateColor::UseSubduedForeground();
 	const TSharedRef<SHorizontalBox> Line = SNew(SHorizontalBox);
-	if (Swatch.IsSet()) {
+
+	// the arrow of the rows under it, or its empty place: names and swatches stay in one line
+	TSharedRef<SWidget> Arrow = SNullWidget::NullWidget;
+	if (Row.OnFold.IsBound()) {
+		const FSimpleDelegate OnFold = Row.OnFold;
+		// clang-format off
+		Arrow = SNew(SButton)
+			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
+			.ContentPadding(FMargin {0.0f, 2.0f})
+			.Cursor(EMouseCursor::Hand)
+			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Shows why they are used"))))
+			.OnClicked_Lambda([OnFold]() {
+				OnFold.ExecuteIfBound();
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage).Image(FPjcStyles::Get().GetBrush(Row.bOpen ? "TreeArrow_Expanded" : "TreeArrow_Collapsed"))
+			];
+		// clang-format on
+	}
+	// clang-format off
+	Line->AddSlot().AutoWidth().VAlign(VAlign_Center)
+	[
+		SNew(SBox).WidthOverride(Row.bInner ? PjcOverviewArrowWidth * 2.0f : PjcOverviewArrowWidth).HAlign(HAlign_Left).VAlign(VAlign_Center)
+		[
+			Arrow
+		]
+	];
+	// clang-format on
+	if (Row.Swatch.IsSet()) {
 		// clang-format off
 		Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 7.0f, 0.0f})
 		[
-			PjcWidgets::MakeSwatch(Swatch.GetValue())
+			PjcWidgets::MakeSwatch(Row.Swatch.GetValue(), Row.bInner ? 6.0f : 9.0f)
 		];
 		// clang-format on
 	}
-	// a share of only "\u203A" opens something: in the accent color
-	const bool bLink = Share.Equals(TEXT("\u203A"));
-	const FSlateColor ShareColor = bLink ? FSlateColor {PjcWidgets::GetColor("ProjectCleaner.Color.Accent")} : Muted;
 	// clang-format off
 	Line->AddSlot().FillWidth(1.0f).VAlign(VAlign_Center)
 	[
-		SNew(STextBlock).Text(FText::FromString(Name))
+		SNew(SBox).Clipping(EWidgetClipping::ClipToBounds)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Row.Name))
+			.Font(FPjcStyles::GetFont("Regular", Row.bInner ? 9 : 10))
+			.ColorAndOpacity(Row.bInner ? Muted : FSlateColor::UseForeground())
+		]
 	];
 	Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
 	[
-		SNew(STextBlock).Text(FText::FromString(Number)).Font(PjcWidgets::GetFontMono(10)).ColorAndOpacity(NumberColor)
+		SNew(STextBlock).Text(FText::FromString(Row.Number)).Font(PjcWidgets::GetFontMono(9)).ColorAndOpacity(Row.NumberColor)
 	];
 	Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {8.0f, 0.0f, 0.0f, 0.0f})
 	[
-		SNew(SBox).WidthOverride(SizeWidth > 0.0f ? FOptionalSize {SizeWidth} : FOptionalSize {}).HAlign(HAlign_Right)
+		SNew(SBox).MinDesiredWidth(Row.bLink ? 0.0f : PjcOverviewSizeWidth).HAlign(HAlign_Right)
 		[
-			SNew(STextBlock).Text(FText::FromString(Size)).Font(PjcWidgets::GetFontMono(8)).ColorAndOpacity(Muted)
+			SNew(STextBlock)
+			.Text(FText::FromString(Row.bLink ? TEXT("\u203A") : Row.Size))
+			.Font(PjcWidgets::GetFontMono(Row.bLink ? 11 : 8))
+			.ColorAndOpacity(Row.bLink ? FSlateColor {PjcWidgets::GetColor("ProjectCleaner.Color.Link")} : Muted)
 		]
 	];
-	Line->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 0.0f, 0.0f})
-	[
-		SNew(SBox).WidthOverride(bLink ? 10.0f : 34.0f).HAlign(HAlign_Right)
-		[
-			SNew(STextBlock).Text(FText::FromString(Share)).Font(PjcWidgets::GetFontMono(8)).ColorAndOpacity(ShareColor)
-		]
-	];
-
-	const TSharedRef<SWidget> Content = SNew(SBox).Padding(FMargin {6.0f, 2.0f}).MinDesiredHeight(22.0f).VAlign(VAlign_Center)
+	const TSharedRef<SWidget> Content = SNew(SBox).Padding(FMargin {6.0f, 1.0f}).MinDesiredHeight(Row.bInner ? 20.0f : 22.0f).VAlign(VAlign_Center)
 		[
 			Line
 		];
 	// clang-format on
 
-	if (!OnClick.IsBound()) {
+	if (!Row.OnClick.IsBound()) {
 		// clang-format off
-		return SNew(SBox).ToolTip(ToolTip)
+		return SNew(SBox).ToolTip(Row.ToolTip)
 			[
 				Content
 			];
 		// clang-format on
 	}
 
+	const FSimpleDelegate OnClick = Row.OnClick;
+	const TAttribute<bool> IsOn = Row.IsOn;
 	// clang-format off
 	return SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
@@ -786,7 +683,8 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeRow(
 #endif
 			.ButtonStyle(&FPjcStyles::Get().GetWidgetStyle<FButtonStyle>("ProjectCleaner.Button.Row"))
 			.ContentPadding(FMargin {0.0f})
-			.ToolTip(ToolTip)
+			.Cursor(EMouseCursor::Hand)
+			.ToolTip(Row.ToolTip)
 			.OnClicked_Lambda([OnClick]() {
 				OnClick.ExecuteIfBound();
 				return FReply::Handled();

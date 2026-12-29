@@ -2318,6 +2318,31 @@ bool FPjcTestUiTabs::RunTest(const FString& Parameters) {
 	return true;
 }
 
+// Scan settings: number of changed settings, and how the entries of a list are shown
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestUiSettings, "ProjectCleaner.UI.Settings", PJC_TEST_FLAGS)
+
+bool FPjcTestUiSettings::RunTest(const FString& Parameters) {
+	FPjcScanDraft Draft;
+	TestEqual(TEXT("defaults"), Draft.GetNumChanged(), 0);
+	Draft.bCinematicAssetsUsed = false;
+	Draft.ExcludedFolders = {TEXT("/Game/A"), TEXT("/Game/B")};
+	TestEqual(TEXT("a switch and two entries"), Draft.GetNumChanged(), 3);
+
+	const auto TestEntry = [this](const TCHAR* Entry, const TCHAR* Name, const TCHAR* Where) {
+		FString OutName;
+		FString OutWhere;
+		SPjcScanSettings::SplitEntry(Entry, OutName, OutWhere);
+		TestEqual(FString {TEXT("name of ")} + Entry, OutName, FString {Name});
+		TestEqual(FString {TEXT("place of ")} + Entry, OutWhere, FString {Where});
+	};
+	TestEntry(TEXT("ShooterTests"), TEXT("ShooterTests"), TEXT(""));
+	TestEntry(TEXT("/Game/Tools"), TEXT("Tools"), TEXT(""));
+	TestEntry(TEXT("/Game/Audio/Sounds/Foley"), TEXT("Foley"), TEXT("Audio/Sounds"));
+	TestEntry(TEXT("/Game/Maps/L_Main.L_Main"), TEXT("L_Main"), TEXT("Maps"));
+	TestEntry(TEXT("/Script/Engine.Texture2D"), TEXT("Texture2D"), TEXT("Engine"));
+	return true;
+}
+
 // Asset filters: by name, classes with one name in one row, the search only hides rows
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestUiFilters, "ProjectCleaner.UI.Filters", PJC_TEST_FLAGS)
 

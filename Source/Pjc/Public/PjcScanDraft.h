@@ -33,6 +33,9 @@ struct FPjcScanDraft
 		return !(*this == Other);
 	}
 
+	// Settings that are not the plugin default: every switch, and every entry of a list
+	int32 GetNumChanged() const;
+
 	// The draft every tool edits. Follows the project settings until it is edited (NotifyEdited).
 	static FPjcScanDraft& Get();
 
