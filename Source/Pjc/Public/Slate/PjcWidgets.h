@@ -81,6 +81,11 @@ namespace PjcWidgets
 	// it opens with, and an auto sized window then grows or shrinks from its top left corner.
 	void ShowModal(const TSharedRef<SWindow>& Window);
 
+	// Position of a window with a new size: the same center as before, fully on the screen
+	FVector2D GetSameCenter(const FSlateRect& Before, const FVector2D& Size, const FSlateRect& Screen);
+	// Gives a window the size for its new content. An open window keeps its center
+	void ResizeForContent(const TSharedRef<SWindow>& Window, const FVector2D& ContentSize);
+
 	// One number of a stats card: the value (it can change while the card shows), its label and tooltip, the palette
 	// color of a large value
 	struct FStat

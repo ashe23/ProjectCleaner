@@ -244,6 +244,27 @@ namespace PjcWidgets
 		FSlateApplication::Get().OnPostTick().Remove(Handle);
 	}
 
+	FVector2D GetSameCenter(const FSlateRect& Before, const FVector2D& Size, const FSlateRect& Screen) {
+		const float Width = static_cast<float>(Size.X);
+		const float Height = static_cast<float>(Size.Y);
+		const float Left = (Before.Left + Before.Right - Width) * 0.5f;
+		const float Top = (Before.Top + Before.Bottom - Height) * 0.5f;
+		return FVector2D {
+		  FMath::Max(Screen.Left, FMath::Min(Left, Screen.Right - Width)), FMath::Max(Screen.Top, FMath::Min(Top, Screen.Bottom - Height))
+		};
+	}
+
+	void ResizeForContent(const TSharedRef<SWindow>& Window, const FVector2D& ContentSize) {
+		const float Scale = FSlateApplication::Get().GetApplicationScale() * Window->GetDPIScaleFactor();
+		const FVector2D Size = FVector2D {SWindow::ComputeWindowSizeForContent(ContentSize)} * Scale;
+		if (!Window->GetNativeWindow().IsValid()) {
+			Window->Resize(Size);
+			return;
+		}
+		const FSlateRect Before = Window->GetRectInScreen();
+		Window->ReshapeWindow(GetSameCenter(Before, Size, FSlateApplication::Get().GetWorkArea(Before)), Size);
+	}
+
 	FLinearColor GetIconColor(const FLinearColor& ClassColor) {
 		FLinearColor Color = ClassColor + (FLinearColor::White - ClassColor) * 0.25f;
 		Color.A = 1.0f;

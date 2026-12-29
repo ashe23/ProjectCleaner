@@ -179,6 +179,7 @@ class SPjcTabUnused final : public SCompoundWidget
 	void ClearFilters();
 	// Narrow: too little width for the filters next to the list and for all columns of the folders
 	void SetNarrow(const bool bInNarrow);
+	void RebuildTreeColumns();
 	// How many unused assets go with the asset of a row, for a row that shows
 	void CountGroup(FPjcUnusedAssetRow& Row);
 
@@ -247,6 +248,8 @@ class SPjcTabUnused final : public SCompoundWidget
 	TSharedPtr<SSearchBox> AssetSearchBox;
 	TSharedPtr<SWidget> AssetPane;
 	bool bNarrow = false;
+	// The folder pane has no room for the share bars
+	bool bNarrowTree = false;
 	// The filters show in a narrow window
 	bool bFiltersOpen = false;
 	TSharedPtr<SSearchBox> FolderSearchBox;

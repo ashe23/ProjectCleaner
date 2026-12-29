@@ -261,6 +261,8 @@ namespace
 	const TCHAR* PjcUnusedTileNames[] = {TEXT("Small tiles"), TEXT("Medium tiles"), TEXT("Large tiles"), TEXT("Huge tiles")};
 	// a list narrower than this needs the width of its filters
 	constexpr float PjcUnusedNarrowPane = 760.0f;
+	// folder pane below this width: the names take the width of the share bars
+	constexpr float PjcUnusedNarrowTree = 460.0f;
 	constexpr float PjcUnusedTileText = 62.0f;
 	constexpr float PjcUnusedTileGap = 8.0f;
 	// room the grid's scrollbar takes from the line
@@ -953,7 +955,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 		+ PjcWidgets::MakeColumn(SHeaderRow::Column(PjcUnusedColShare).DefaultLabel_Lambda([this]() { return FText::FromString(PjcWidgets::GetSetLabel(Set)); }),
 			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([this]() { return FText::FromString(TEXT("Share of folder size that is ") + PjcWidgets::GetSetWord(Set)); })))
 		.FixedWidth(128.0f)
-		.ShouldGenerateWidget_Lambda([this]() { return !bNarrow; })
+		.ShouldGenerateWidget_Lambda([this]() { return !bNarrow && !bNarrowTree; })
 		.SortMode(this, &SPjcTabUnused::GetFolderSortMode, PjcUnusedColShare)
 		.OnSort(this, &SPjcTabUnused::OnFolderSort)
 		+ PjcWidgets::MakeColumn(SHeaderRow::Column(PjcUnusedColSize).DefaultLabel(FText::FromString(TEXT("Size"))),
@@ -1731,6 +1733,12 @@ void SPjcTabUnused::Tick(const FGeometry& AllottedGeometry, const double InCurre
 
 	const float Width = AssetPane.IsValid() ? AssetPane->GetCachedGeometry().GetLocalSize().X : 0.0f;
 	if (Width > 0.0f && (Width < PjcUnusedNarrowPane) != bNarrow) SetNarrow(!bNarrow);
+
+	const float TreeWidth = TreeView.IsValid() ? TreeView->GetCachedGeometry().GetLocalSize().X : 0.0f;
+	if (TreeWidth > 0.0f && (TreeWidth < PjcUnusedNarrowTree) != bNarrowTree) {
+		bNarrowTree = !bNarrowTree;
+		RebuildTreeColumns();
+	}
 }
 
 void SPjcTabUnused::SetNarrow(const bool bInNarrow) {
@@ -1738,6 +1746,10 @@ void SPjcTabUnused::SetNarrow(const bool bInNarrow) {
 	// the folder search gets a row of its own, and the folder names the width of the other columns
 	(bNarrow ? FolderSearchWide : FolderSearchNarrow)->SetContent(SNullWidget::NullWidget);
 	(bNarrow ? FolderSearchNarrow : FolderSearchWide)->SetContent(FolderSearchBox.ToSharedRef());
+	RebuildTreeColumns();
+}
+
+void SPjcTabUnused::RebuildTreeColumns() {
 	if (TreeView->GetHeaderRow().IsValid()) TreeView->GetHeaderRow()->RefreshColumns();
 	TreeView->RebuildList();
 }

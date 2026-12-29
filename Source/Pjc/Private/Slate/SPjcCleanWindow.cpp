@@ -176,7 +176,7 @@ void SPjcCleanWindow::Rebuild() {
 
 	const FVector2D Desired = PjcWidgets::GetContentSize(Content);
 	const FVector2D Size {FMath::Max(View.Width, static_cast<float>(Desired.X)), FMath::Clamp(static_cast<float>(Desired.Y), 140.0f, 800.0f)};
-	Pinned->Resize(SWindow::ComputeWindowSizeForContent(Size) * FSlateApplication::Get().GetApplicationScale() * Pinned->GetDPIScaleFactor());
+	PjcWidgets::ResizeForContent(Pinned.ToSharedRef(), Size);
 }
 
 TSharedRef<SWidget> SPjcCleanWindow::MakeTotals(const TArray<TPair<FString, FPjcOverview::FTotal>>& Totals, const int64 Size, const bool bFolders) {

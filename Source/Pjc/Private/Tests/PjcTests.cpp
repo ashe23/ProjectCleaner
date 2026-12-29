@@ -2629,6 +2629,13 @@ bool FPjcTestUiWindow::RunTest(const FString& Parameters) {
 		NumEnabled += Button->IsEnabled() ? 1 : 0;
 	}
 	TestEqual(TEXT("enabled buttons"), NumEnabled, 1);
+
+	// a window that takes a new size keeps its center, and stays on the screen
+	const FSlateRect Screen {0.0f, 0.0f, 1920.0f, 1080.0f};
+	const FVector2D Kept = PjcWidgets::GetSameCenter(FSlateRect {760.0f, 440.0f, 1160.0f, 640.0f}, FVector2D {800.0f, 600.0f}, Screen);
+	TestTrue(TEXT("same center"), Kept.Equals(FVector2D {560.0f, 240.0f}, 0.5f));
+	const FVector2D Moved = PjcWidgets::GetSameCenter(FSlateRect {1500.0f, 860.0f, 1900.0f, 1060.0f}, FVector2D {800.0f, 600.0f}, Screen);
+	TestTrue(TEXT("on the screen"), Moved.Equals(FVector2D {1120.0f, 480.0f}, 0.5f));
 	return true;
 }
 
