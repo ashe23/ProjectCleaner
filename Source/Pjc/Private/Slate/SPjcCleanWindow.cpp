@@ -32,7 +32,7 @@
 namespace
 {
 	// unity builds join files: names unique to this file
-	constexpr float PjcCleanWidth = 680.0f;
+	constexpr float PjcCleanWidth = 860.0f;
 	constexpr float PjcCleanWidthSmall = 560.0f;
 	const FName PjcCleanYellow {TEXT("ProjectCleaner.Color.Yellow")};
 	const FName PjcCleanRed {TEXT("ProjectCleaner.Color.Red")};
@@ -186,7 +186,7 @@ void SPjcCleanWindow::Rebuild() {
 	if (!Pinned.IsValid()) return;
 
 	const FVector2D Desired = PjcWidgets::GetContentSize(Content);
-	const FVector2D Size {FMath::Max(View.Width, static_cast<float>(Desired.X)), FMath::Clamp(static_cast<float>(Desired.Y), 140.0f, 700.0f)};
+	const FVector2D Size {FMath::Max(View.Width, static_cast<float>(Desired.X)), FMath::Clamp(static_cast<float>(Desired.Y), 140.0f, 800.0f)};
 	Pinned->Resize(SWindow::ComputeWindowSizeForContent(Size) * FSlateApplication::Get().GetApplicationScale() * Pinned->GetDPIScaleFactor());
 }
 
@@ -285,7 +285,7 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeWhat() {
 			.WidgetIndex_Lambda([this]() { return Tab; })
 			+ SWidgetSwitcher::Slot()
 			[
-				SNew(SPjcAssetList).Assets(Plan.Assets)
+				SNew(SPjcAssetList).Assets(Plan.Assets).NumVisible(10)
 			]
 			+ SWidgetSwitcher::Slot()
 			[
@@ -679,7 +679,7 @@ FPjcWindowView SPjcCleanWindow::MakeDone() {
 		View.Width = PjcCleanWidth;
 		View.Parts.Add({PjcWidgets::MakeCardTitle(TEXT("Not deleted"))});
 		View.Parts.Add({MakeReasons()});
-		if (Assets.Num() > 0) View.Parts.Add({SNew(SPjcAssetList).Assets(Assets).Why(Why).NumVisible(4), true});
+		if (Assets.Num() > 0) View.Parts.Add({SNew(SPjcAssetList).Assets(Assets).Why(Why).NumVisible(8), true});
 	}
 	if (CleanResult.NumInMemory > 0) {
 		const FString InMemory = PjcFormat::Plural(CleanResult.NumInMemory, TEXT("deleted asset"))
