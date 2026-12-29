@@ -1440,7 +1440,9 @@ void UPjcSubsystem::ComputeAssetsUsed(
 	};
 
 	FScopedSlowTask SlowTask {
-	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching used assets\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+	  static_cast<float>(AssetsAll.Num()),
+	  FText::FromString(TEXT("Searching used assets\u2026")),
+	  bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
 
@@ -2061,7 +2063,9 @@ void UPjcSubsystem::GetAssetsUnused(TArray<FAssetData>& Assets, const bool bShow
 	Assets.Reset(AssetsAll.Num());
 
 	FScopedSlowTask SlowTask {
-	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching unused assets\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+	  static_cast<float>(AssetsAll.Num()),
+	  FText::FromString(TEXT("Searching unused assets\u2026")),
+	  bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
 
@@ -2326,7 +2330,9 @@ void UPjcSubsystem::GetAssetsEditor(TArray<FAssetData>& Assets, const bool bShow
 	Assets.Reset(AssetsAll.Num());
 
 	FScopedSlowTask SlowTask {
-	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching editor assets\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+	  static_cast<float>(AssetsAll.Num()),
+	  FText::FromString(TEXT("Searching editor assets\u2026")),
+	  bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
 
