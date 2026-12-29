@@ -72,7 +72,7 @@ namespace PjcTabs
 		}
 	}
 
-	void ShowSet(const TWeakPtr<FTabManager>& Tabs, const EPjcAssetSet Set, const FString& Reason) {
+	void ShowSet(const TWeakPtr<FTabManager>& Tabs, const EPjcAssetSet Set, const EPjcUsageReason Reason) {
 		const TSharedPtr<FTabManager> Manager = Tabs.Pin();
 		const TSharedPtr<SDockTab> Tab = Manager.IsValid() ? Manager->TryInvokeTab(FTabId {PjcConstants::TabAssetsUnused}) : nullptr;
 		if (Tab.IsValid() && Tab->GetContent()->GetType() == TEXT("SPjcTabUnused")) {
@@ -80,7 +80,7 @@ namespace PjcTabs
 		}
 	}
 
-	void ShowIssues(const TWeakPtr<FTabManager>& Tabs, const uint8 Category, const FString& Reason) {
+	void ShowIssues(const TWeakPtr<FTabManager>& Tabs, const uint8 Category, const EPjcUsageReason Reason) {
 		const TSharedPtr<FTabManager> Manager = Tabs.Pin();
 		const TSharedPtr<SDockTab> Tab = Manager.IsValid() ? Manager->TryInvokeTab(FTabId {PjcConstants::TabIssues}) : nullptr;
 		if (Tab.IsValid() && Tab->GetContent()->GetType() == TEXT("SPjcTabIssues")) {

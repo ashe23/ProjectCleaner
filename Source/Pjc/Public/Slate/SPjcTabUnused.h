@@ -45,7 +45,7 @@ struct FPjcUnusedAssetRow
 	// Why it is in the list, with its explanation; the filter pills filter by key, in the key's color
 	FString Reason;
 	FString ReasonTip;
-	FString ReasonKey;
+	EPjcUsageReason ReasonKey = EPjcUsageReason::None;
 	FLinearColor ReasonColor = FLinearColor::Gray;
 	// Source & config rows: one place the asset is named, the file relative to the project and its line (0: none)
 	FString RefFile;
@@ -83,7 +83,7 @@ class SPjcTabUnused final : public SCompoundWidget
 	void SelectAssets(const TArray<FName>& Packages);
 
 	// Shows one of the lists, only the assets of one reason when given (as the reason column names it)
-	void ShowSet(const EPjcAssetSet InSet, const FString& Reason = FString {});
+	void ShowSet(const EPjcAssetSet InSet, const EPjcUsageReason Reason = EPjcUsageReason::None);
 
 	EPjcAssetSet GetSet() const {
 		return Set;
@@ -136,9 +136,9 @@ class SPjcTabUnused final : public SCompoundWidget
 	void OnAssetSort(EColumnSortPriority::Type Priority, const FName& Column, EColumnSortMode::Type Mode);
 	EColumnSortMode::Type GetAssetSortMode(const FName Column) const;
 	void OnAssetSearchChanged(const FText& Text);
-	void OnReasonChipClicked(const FString& Key);
+	void OnReasonChipClicked(const EPjcUsageReason Key);
 	// Reason keys the folder's assets have (the filters offered)
-	TSet<FString> GetReasonKeys() const;
+	TSet<EPjcUsageReason> GetReasonKeys() const;
 	FText GetWhereText() const;
 	FText GetEmptyText() const;
 
@@ -239,7 +239,7 @@ class SPjcTabUnused final : public SCompoundWidget
 	TSharedPtr<SPjcSizeMap> SizeMap;
 	TSharedPtr<SHorizontalBox> Breadcrumb;
 	// Reason keys of the picked filter pills, none for every reason; several can be picked
-	TSet<FString> ReasonFilters;
+	TSet<EPjcUsageReason> ReasonFilters;
 	// Only Source & config picked: a row for every place a file names the asset, with the file and the line
 	bool bSourceRows = false;
 	bool bSubfolders = true;

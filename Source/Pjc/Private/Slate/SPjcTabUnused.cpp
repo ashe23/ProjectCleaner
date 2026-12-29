@@ -57,8 +57,6 @@ namespace
 	const FName PjcUnusedColShare {TEXT("Unused")};
 	const FName PjcUnusedColSize {TEXT("Size")};
 	const FName PjcUnusedColAssets {TEXT("Assets")};
-	// the reason of excluded assets in the Used list, as the Overview names it
-	const TCHAR* PjcUnusedReasonExcluded = TEXT("Excluded");
 
 	// tree indent and the middle of the arrow: where a folder's guide runs
 	constexpr float PjcUnusedIndent = 14.0f;
@@ -254,7 +252,6 @@ namespace
 	const FName PjcUnusedColNamedIn {TEXT("NamedIn")};
 	const FName PjcUnusedColCheck {TEXT("Check")};
 	const FName PjcUnusedColLine {TEXT("Line")};
-	const TCHAR* PjcUnusedReasonSource = TEXT("Source & config");
 
 	// grid tiles: the width of each size, and what is under the square thumbnail (strip, name on two lines, class and size)
 	const float PjcUnusedTileWidths[] = {84.0f, 112.0f, 148.0f, 200.0f};
@@ -613,11 +610,11 @@ void SPjcTabUnused::Construct(const FArguments& InArgs) {
 		[
 			SNew(SPjcOverviewPanel)
 			.TabManager(TabManager.Pin())
-			.OnShowSet_Lambda([this](const EPjcAssetSet InSet, const FString& Reason) {
+			.OnShowSet_Lambda([this](const EPjcAssetSet InSet, const EPjcUsageReason Reason) {
 				ShowSet(InSet, Reason);
 			})
-			.IsSetShown_Lambda([this](const EPjcAssetSet InSet, const FString& Reason) {
-				const bool bReason = Reason.IsEmpty() ? ReasonFilters.Num() == 0 : ReasonFilters.Num() == 1 && ReasonFilters.Contains(Reason);
+			.IsSetShown_Lambda([this](const EPjcAssetSet InSet, const EPjcUsageReason Reason) {
+				const bool bReason = Reason == EPjcUsageReason::None ? ReasonFilters.Num() == 0 : ReasonFilters.Num() == 1 && ReasonFilters.Contains(Reason);
 				return Set == InSet && bReason;
 			})
 		]
@@ -671,10 +668,10 @@ void SPjcTabUnused::SelectFolder(const FString& Path) {
 	TreeView->RequestScrollIntoView(Folder);
 }
 
-void SPjcTabUnused::ShowSet(const EPjcAssetSet InSet, const FString& Reason) {
+void SPjcTabUnused::ShowSet(const EPjcAssetSet InSet, const EPjcUsageReason Reason) {
 	// two lists: excluded assets are used ones kept by a rule, assets to review are in Issues
 	if (InSet == EPjcAssetSet::Excluded) {
-		ShowSet(EPjcAssetSet::Used, PjcUnusedReasonExcluded);
+		ShowSet(EPjcAssetSet::Used, EPjcUsageReason::Excluded);
 		return;
 	}
 	if (InSet == EPjcAssetSet::Review) {
@@ -683,7 +680,7 @@ void SPjcTabUnused::ShowSet(const EPjcAssetSet InSet, const FString& Reason) {
 	}
 	if (InSet == Set) {
 		ReasonFilters.Reset();
-		if (!Reason.IsEmpty()) ReasonFilters.Add(Reason);
+		if (Reason != EPjcUsageReason::None) ReasonFilters.Add(Reason);
 		RebuildChips();
 		ApplyAssetFilter();
 		return;
@@ -695,7 +692,7 @@ void SPjcTabUnused::ShowSet(const EPjcAssetSet InSet, const FString& Reason) {
 	RebuildTree();
 	OnFolderSearchChanged(FText::FromString(FolderSearch));
 	RefreshAssets();
-	if (!Reason.IsEmpty()) {
+	if (Reason != EPjcUsageReason::None) {
 		ReasonFilters.Add(Reason);
 		RebuildChips();
 	}
@@ -874,8 +871,8 @@ void SPjcTabUnused::MakeRowReason(const FPjcScanResult& Result, FPjcUnusedAssetR
 	FString Name;
 	FString ToolTip;
 	FLinearColor Color;
-	SPjcOverviewPanel::GetReasonInfo(FPjcOverview::GetGroupReason(Result, Row.Package), Name, ToolTip, Color);
-	Row.ReasonKey = Name;
+	Row.ReasonKey = FPjcOverview::GetGroupReason(Result, Row.Package);
+	SPjcOverviewPanel::GetReasonInfo(Row.ReasonKey, Name, ToolTip, Color);
 	Row.ReasonColor = Color;
 	if (Usage && Usage->Reason == EPjcUsageReason::Dependency && !Usage->Parent.IsNone()) {
 		const FString ParentName = FPackageName::GetShortName(Usage->Parent);
@@ -891,7 +888,7 @@ void SPjcTabUnused::MakeRowReason(const FPjcScanResult& Result, FPjcUnusedAssetR
 	}
 
 	// excluded: the rule that keeps it, and what it would be without it
-	const FPjcExclusion* Exclusion = Row.ReasonKey == PjcUnusedReasonExcluded ? Result.Excluded.Find(Row.Package) : nullptr;
+	const FPjcExclusion* Exclusion = Row.ReasonKey == EPjcUsageReason::Excluded ? Result.Excluded.Find(Row.Package) : nullptr;
 	if (Exclusion) {
 		FString Rule;
 		if (Exclusion->Kind == EPjcExclusionKind::Folder) {
@@ -1490,7 +1487,7 @@ void SPjcTabUnused::RefreshAssets() {
 	}
 
 	// filters of classes and reasons no longer here go
-	TSet<FString> Reasons;
+	TSet<EPjcUsageReason> Reasons;
 	for (const auto& Row : FolderRows) {
 		Reasons.Add(Row->ReasonKey);
 	}
@@ -1511,7 +1508,7 @@ void SPjcTabUnused::ApplyAssetFilter() {
 	}
 
 	// only Source & config picked: a row for every place a file names the asset
-	const bool bSource = Set == EPjcAssetSet::Used && ReasonFilters.Num() == 1 && ReasonFilters.Contains(PjcUnusedReasonSource) && !bGridView;
+	const bool bSource = Set == EPjcAssetSet::Used && ReasonFilters.Num() == 1 && ReasonFilters.Contains(EPjcUsageReason::Indirect) && !bGridView;
 	if (bSource != bSourceRows) {
 		bSourceRows = bSource;
 		RebuildHeader();
@@ -1624,67 +1621,72 @@ void SPjcTabUnused::RebuildChips() {
 	// color, the others grey while one is picked
 	struct FPill
 	{
-		FString Key;
+		EPjcUsageReason Key = EPjcUsageReason::None;
+		FString Label;
 		FString ToolTip;
 		FLinearColor Color;
 		int32 Num = 0;
 		int64 Size = 0;
 	};
-	TMap<FString, FPill> Pills;
+	TMap<EPjcUsageReason, FPill> Pills;
 	for (const auto& Row : FolderRows) {
-		if (Set != EPjcAssetSet::Used || Row->ReasonKey.IsEmpty()) continue;
+		if (Set != EPjcAssetSet::Used || Row->ReasonKey == EPjcUsageReason::None) continue;
 
 		FPill& Pill = Pills.FindOrAdd(Row->ReasonKey);
 		Pill.Key = Row->ReasonKey;
-		Pill.Color = Row->ReasonColor;
 		++Pill.Num;
 		Pill.Size += Row->Size;
 	}
 	// a picked filter this folder has none of stays, so it can be taken off
-	for (const FString& Key : ReasonFilters) {
+	for (const EPjcUsageReason Key : ReasonFilters) {
 		FPill& Pill = Pills.FindOrAdd(Key);
 		Pill.Key = Key;
 	}
 	TArray<FPill> PillsSorted;
 	Pills.GenerateValueArray(PillsSorted);
 	for (auto& Pill : PillsSorted) {
+		FString Description;
+		SPjcOverviewPanel::GetReasonInfo(Pill.Key, Pill.Label, Description, Pill.Color);
 		Pill.ToolTip = FString::Printf(TEXT("%s \u00B7 %s"), *PjcFormat::Plural(Pill.Num, TEXT("asset")), *PjcFormat::Size(Pill.Size));
 		if (Pill.Num == 0) {
 			Pill.Color = PjcWidgets::GetColor("ProjectCleaner.Color.Muted");
 		}
 	}
 	// as the Overview: most assets first, Dependencies and Other last
-	const auto Last = [](const FString& Key) {
-		return Key == TEXT("Other") ? 2 : (Key == TEXT("Dependencies") ? 1 : 0);
-	};
-	PillsSorted.Sort([&Last](const FPill& A, const FPill& B) {
-		return Last(A.Key) != Last(B.Key) ? Last(A.Key) < Last(B.Key) : (A.Num != B.Num ? A.Num > B.Num : A.Key < B.Key);
+	PillsSorted.Sort([](const FPill& A, const FPill& B) {
+		const int32 RankA = SPjcOverviewPanel::GetReasonRank(A.Key);
+		const int32 RankB = SPjcOverviewPanel::GetReasonRank(B.Key);
+		return RankA != RankB ? RankA < RankB : (A.Num != B.Num ? A.Num > B.Num : A.Label < B.Label);
 	});
 
 	PillsBox->ClearChildren();
 	bHasPills = PillsSorted.Num() > 0;
-	const auto AddPill = [this](const FString& Key, const FString& Label, const FString& ToolTip, const FLinearColor& Color, const int32 Num) {
+	const auto AddPill = [this](const EPjcUsageReason Key, const FString& Label, const FString& ToolTip, const FLinearColor& Color, const int32 Num) {
 		const auto IsOn = [this, Key]() {
-			return Key.IsEmpty() ? ReasonFilters.Num() == 0 : ReasonFilters.Contains(Key);
+			return Key == EPjcUsageReason::None ? ReasonFilters.Num() == 0 : ReasonFilters.Contains(Key);
 		};
 		const auto IsGrey = [this, Key, IsOn]() {
-			return !Key.IsEmpty() && !IsOn() && ReasonFilters.Num() > 0;
+			return Key != EPjcUsageReason::None && !IsOn() && ReasonFilters.Num() > 0;
 		};
-		const FString More
-			= Key.IsEmpty() ? TEXT("Click to show all assets of the list") : TEXT("Click to show them. Click other filters to add them");
+		const FString More = Key == EPjcUsageReason::None ? TEXT("Click to show all assets of the list")
+														  : TEXT("Click to show them. Click other filters to add them");
 		// clang-format off
 		PillsBox->AddSlot().AutoHeight().Padding(FMargin {6.0f, 0.0f, 6.0f, 4.0f})
 		[
-			PjcWidgets::MakeFilterPill(Label, ToolTip, More, Color, Num, !Key.IsEmpty(), IsOn, IsGrey, [this, Key]() { OnReasonChipClicked(Key); })
+			PjcWidgets::MakeFilterPill(Label, ToolTip, More, Color, Num, Key != EPjcUsageReason::None, IsOn, IsGrey, [this, Key]() { OnReasonChipClicked(Key); })
 		];
 		// clang-format on
 	};
 	if (bHasPills) {
 		AddPill(
-			FString {}, TEXT("All"), TEXT("All listed assets in this folder"), PjcWidgets::GetColor("ProjectCleaner.Color.Accent"), FolderRows.Num()
+			EPjcUsageReason::None,
+			TEXT("All"),
+			TEXT("All listed assets in this folder"),
+			PjcWidgets::GetColor("ProjectCleaner.Color.Accent"),
+			FolderRows.Num()
 		);
 		for (const auto& Pill : PillsSorted) {
-			AddPill(Pill.Key, Pill.Key, Pill.ToolTip, Pill.Color, Pill.Num);
+			AddPill(Pill.Key, Pill.Label, Pill.ToolTip, Pill.Color, Pill.Num);
 		}
 	}
 
@@ -1909,9 +1911,9 @@ void SPjcTabUnused::SortByColumn(const FName Column) {
 	OnAssetSort(EColumnSortPriority::Primary, Column, bSame ? Flipped : EColumnSortMode::Ascending);
 }
 
-void SPjcTabUnused::OnReasonChipClicked(const FString& Key) {
+void SPjcTabUnused::OnReasonChipClicked(const EPjcUsageReason Key) {
 	// All: every asset; a reason: added to the picked ones, or taken off
-	if (Key.IsEmpty()) {
+	if (Key == EPjcUsageReason::None) {
 		ReasonFilters.Reset();
 	}
 	else {
@@ -1922,7 +1924,7 @@ void SPjcTabUnused::OnReasonChipClicked(const FString& Key) {
 			ReasonFilters.Add(Key);
 		}
 		// every filter picked is all of them: All again
-		const TSet<FString> Keys = GetReasonKeys();
+		const TSet<EPjcUsageReason> Keys = GetReasonKeys();
 		if (Keys.Num() > 0 && Keys.Difference(ReasonFilters).Num() == 0) {
 			ReasonFilters.Reset();
 		}
@@ -1930,12 +1932,12 @@ void SPjcTabUnused::OnReasonChipClicked(const FString& Key) {
 	ApplyAssetFilter();
 }
 
-TSet<FString> SPjcTabUnused::GetReasonKeys() const {
-	TSet<FString> Keys;
+TSet<EPjcUsageReason> SPjcTabUnused::GetReasonKeys() const {
+	TSet<EPjcUsageReason> Keys;
 	if (Set != EPjcAssetSet::Used) return Keys;
 
 	for (const auto& Row : FolderRows) {
-		if (!Row->ReasonKey.IsEmpty()) Keys.Add(Row->ReasonKey);
+		if (Row->ReasonKey != EPjcUsageReason::None) Keys.Add(Row->ReasonKey);
 	}
 	return Keys;
 }
@@ -2077,7 +2079,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 	};
 	const auto ShownFor = [this](const bool bUnused, const bool bExcluded) {
 		return [this, bUnused, bExcluded]() {
-			const bool bExcludedShown = Set == EPjcAssetSet::Used && ReasonFilters.Contains(PjcUnusedReasonExcluded);
+			const bool bExcludedShown = Set == EPjcAssetSet::Used && ReasonFilters.Contains(EPjcUsageReason::Excluded);
 			const bool bShown = (Set == EPjcAssetSet::Unused && bUnused) || (bExcludedShown && bExcluded);
 			return bShown ? EVisibility::Visible : EVisibility::Collapsed;
 		};
@@ -2612,8 +2614,8 @@ void SPjcTabUnused::AddExcludeEntries(FMenuBuilder& Menu) {
 			++NumSelected;
 		}
 	}
-	const FString ClassesText = FString::Printf(TEXT("%s classes"), *PjcFormat::Count(ClassLabels.Num()));
-	const FString ClassText = ClassLabels.Num() == 1 ? ClassLabels.Array()[0] : ClassesText;
+	const bool bOneClass = ClassLabels.Num() == 1;
+	const FString ClassText = bOneClass ? TEXT("class ") + ClassLabels.Array()[0] : PjcFormat::Plural(ClassLabels.Num(), TEXT("class"));
 	int32 Slash = INDEX_NONE;
 	SelectedFolder.FindLastChar(TEXT('/'), Slash);
 	const FString FolderName = SelectedFolder.Mid(Slash + 1);
@@ -2631,12 +2633,12 @@ void SPjcTabUnused::AddExcludeEntries(FMenuBuilder& Menu) {
 			ExcludeFolder(SelectedFolder);
 		}
 	);
-	const FString ClassLabel = Verb + TEXT(" class ") + ClassText;
-	PjcWidgets::AddMenuEntry(
-		Menu, EPjcMenuIcon::Exclude, ClassLabel, TEXT("Excludes all assets of the class. Saved to Config/DefaultEditor.ini"), [this]() {
-			ExcludeSelectedClasses();
-		}
-	);
+	const FString ClassLabel = Verb + TEXT(" ") + ClassText;
+	const TCHAR* ClassTip = bOneClass ? TEXT("Excludes all assets of the class. Saved to Config/DefaultEditor.ini")
+									  : TEXT("Excludes all assets of the classes. Saved to Config/DefaultEditor.ini");
+	PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::Exclude, ClassLabel, ClassTip, [this]() {
+		ExcludeSelectedClasses();
+	});
 }
 
 void SPjcTabUnused::ExcludeSelectedAssets() {
@@ -2737,7 +2739,7 @@ void SPjcTabUnused::BrowseSelected() const {
 FText SPjcTabUnused::GetSelectionText() const {
 	if (!ListView.IsValid() || GetView()->GetNumItemsSelected() == 0) {
 		if (Set == EPjcAssetSet::Used) {
-			const bool bExcluded = ReasonFilters.Contains(PjcUnusedReasonExcluded);
+			const bool bExcluded = ReasonFilters.Contains(EPjcUsageReason::Excluded);
 			return FText::FromString(bExcluded ? TEXT("Select assets to remove their exclusion") : TEXT("Select an asset to inspect"));
 		}
 		return FText::FromString(TEXT("Select assets to delete, exclude or inspect"));

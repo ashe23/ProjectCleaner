@@ -15,8 +15,8 @@ class SToolTip;
 struct FPjcCookInfo;
 enum class EPjcAssetSet : uint8;
 
-DECLARE_DELEGATE_TwoParams(FPjcOnShowSet, const EPjcAssetSet /* Set */, const FString& /* Reason */);
-DECLARE_DELEGATE_RetVal_TwoParams(bool, FPjcIsSetShown, const EPjcAssetSet /* Set */, const FString& /* Reason */);
+DECLARE_DELEGATE_TwoParams(FPjcOnShowSet, const EPjcAssetSet /* Set */, const EPjcUsageReason /* Reason, None for all */);
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FPjcIsSetShown, const EPjcAssetSet /* Set */, const EPjcUsageReason /* Reason, None for all */);
 
 /**
  * What the scan found for the whole project, compact, for the side column of Assets: the assets by status (a row
@@ -39,6 +39,8 @@ class SPjcOverviewPanel final : public SCompoundWidget
 	virtual ~SPjcOverviewPanel() override;
 
 	// Name, explanation and color of a usage reason as the tools show it (Assets uses it for its Used list)
+	// Order of the reasons: 0 by number of assets, then 1 Dependencies, 2 Other
+	static int32 GetReasonRank(const EPjcUsageReason Reason);
 	static void GetReasonInfo(const EPjcUsageReason Reason, FString& OutName, FString& OutToolTip, FLinearColor& OutColor);
 
   private:

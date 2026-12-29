@@ -43,15 +43,44 @@ namespace
 {
 	// unity builds join files: names unique to this file
 	const FName PjcIssueColFirst {TEXT("First")};
-	// cause of a failed delete that force delete cannot pass
-	const TCHAR* PjcIssueCauseRevisionControl = TEXT("Revision control");
+
+	// Filter key of a reason, a cause or a state
+	template<typename T>
+	FString PjcIssueKey(const T Value) {
+		return FString::FromInt(static_cast<int32>(Value));
+	}
+
+	// Name, tooltip and color of the cause of a failed delete
+	void PjcIssueCauseInfo(const EPjcFailedCause Cause, FString& OutName, FString& OutToolTip, FName& OutColor) {
+		switch (Cause) {
+			case EPjcFailedCause::VersionControl :
+				OutName = TEXT("Revision control");
+				OutToolTip
+					= TEXT("Checked out by someone else, not at the latest revision, or used by such an asset. Force delete cannot remove them.");
+				OutColor = TEXT("ProjectCleaner.Color.Yellow");
+				break;
+			case EPjcFailedCause::Referenced :
+				OutName = TEXT("Referenced");
+				OutToolTip = TEXT("Referenced by another saved asset. Force delete breaks this reference.");
+				OutColor = TEXT("ProjectCleaner.Color.Link");
+				break;
+			case EPjcFailedCause::Memory :
+				OutName = TEXT("Held in memory");
+				OutToolTip = TEXT("Still in use by the editor. Force delete clears these references.");
+				OutColor = TEXT("ProjectCleaner.Color.Red");
+				break;
+			default :
+				OutName = TEXT("Other");
+				OutToolTip = TEXT("Not deleted by the editor. See the Output Log.");
+				OutColor = TEXT("ProjectCleaner.Color.Gray");
+				break;
+		}
+	}
 
 	// Why the last delete kept an asset, for the Delete failed list: the cause (its filter), the reason and what to do
-	void PjcIssueFailedCause(const FName Package, const FString& Holder, FString& OutKey, FString& OutReason, FString& OutToDo, FName& OutColor) {
+	EPjcFailedCause PjcIssueFailedCause(const FName Package, const FString& Holder, FString& OutReason, FString& OutToDo) {
 		OutReason = Holder.Left(1).ToUpper() + Holder.Mid(1);
 		if (UPjcSubsystem::GetLastCleanupBlocked().Contains(Package)) {
-			OutKey = PjcIssueCauseRevisionControl;
-			OutColor = TEXT("ProjectCleaner.Color.Yellow");
 			if (Holder.StartsWith(TEXT("checked out"))) {
 				OutToDo = TEXT("Wait until it is checked in, then clean again");
 			}
@@ -68,25 +97,20 @@ namespace
 			else {
 				OutToDo = TEXT("Check its state in revision control");
 			}
-			return;
+			return EPjcFailedCause::VersionControl;
 		}
 		if (Holder.StartsWith(TEXT("referenced by "))) {
-			OutKey = TEXT("Referenced");
-			OutColor = TEXT("ProjectCleaner.Color.Link");
 			OutToDo = TEXT("Inspect what references it, or use Force delete");
-			return;
+			return EPjcFailedCause::Referenced;
 		}
 		if (Holder.StartsWith(TEXT("could not")) || Holder.StartsWith(TEXT("the editor refused"))) {
-			OutKey = TEXT("Other");
-			OutColor = TEXT("ProjectCleaner.Color.Gray");
 			OutToDo = TEXT("See the Output Log, or use Force delete");
-			return;
+			return EPjcFailedCause::Other;
 		}
-		OutKey = TEXT("Held in memory");
-		OutColor = TEXT("ProjectCleaner.Color.Red");
 		// "in memory by <object>" from the delete, else what holds it
 		OutReason = (Holder.StartsWith(TEXT("in memory by ")) ? TEXT("Held ") : TEXT("Held by ")) + Holder;
 		OutToDo = TEXT("Close editors that use it and clean again, or use Force delete");
+		return EPjcFailedCause::Memory;
 	}
 	const FName PjcIssueColCheck {TEXT("Check")};
 
@@ -259,15 +283,18 @@ namespace
 
 namespace
 {
-	// Why an asset is to review: the reason of the asset its chain starts at. Key groups the chips
-	void PjcIssueReviewReason(
-		const FPjcScanResult& Result,
-		const FName Package,
-		FString& OutKey,
-		FString& OutReason,
-		FString& OutDetail,
-		FString& OutTip
-	) {
+	// Name of a reason to review
+	const TCHAR* PjcIssueReviewName(const EPjcUsageReason Reason) {
+		switch (Reason) {
+			case EPjcUsageReason::GameplayCueNotFired : return TEXT("Cue not triggered");
+			case EPjcUsageReason::EngineContentOnly :	return TEXT("Engine content only");
+			case EPjcUsageReason::FolderInCode :		return TEXT("Folder in code");
+			default :									return TEXT("Packaged by last cook");
+		}
+	}
+
+	// Why an asset is to review: the reason of the asset its chain starts at, which its filter matches
+	EPjcUsageReason PjcIssueReviewReason(const FPjcScanResult& Result, const FName Package, FString& OutReason, FString& OutDetail, FString& OutTip) {
 		FName Root = Package;
 		const FPjcAssetUsage* RootUsage = Result.Usage.Find(Package);
 		for (int32 NumSteps = 0; RootUsage && RootUsage->Reason == EPjcUsageReason::Dependency && NumSteps < 1024; ++NumSteps) {
@@ -278,16 +305,13 @@ namespace
 		const bool bOutside = bCue && RootUsage->Detail.Contains(TEXT("outside"));
 		const bool bEngine = RootUsage && RootUsage->Reason == EPjcUsageReason::EngineContentOnly;
 		const bool bFolder = RootUsage && RootUsage->Reason == EPjcUsageReason::FolderInCode;
-		OutKey = bCue ? TEXT("Cue not triggered")
-			: bEngine ? TEXT("Engine content only")
-			: bFolder ? TEXT("Folder in code")
-					  : TEXT("Packaged by last cook");
+		const EPjcUsageReason Reason = bCue || bEngine || bFolder ? RootUsage->Reason : EPjcUsageReason::CookPackaged;
 		if (Root != Package) {
 			const FString RootName = FPackageName::GetShortName(Root);
-			OutReason = OutKey;
+			OutReason = PjcIssueReviewName(Reason);
 			OutDetail = TEXT("Only used by ") + RootName;
 			OutTip = TEXT("Only ") + RootName + TEXT(" uses it, and ") + RootName + TEXT(" is to review. Clean project keeps both.");
-			return;
+			return Reason;
 		}
 		// clang-format off
 		const TCHAR* CookTip = TEXT("No references were found, but last cook packaged it. ")
@@ -302,23 +326,24 @@ namespace
 			Detail.LeftInline(Comma);
 		}
 		if (bEngine) {
-			OutReason = OutKey;
+			OutReason = PjcIssueReviewName(Reason);
 			OutDetail = TEXT("Referenced by ") + FPackageName::GetShortName(Detail);
 			OutTip = TEXT("Not used by the project. Referenced only by engine asset ") + Detail + TEXT(" references it.");
-			return;
+			return Reason;
 		}
 		if (bFolder) {
-			OutReason = OutKey;
+			OutReason = PjcIssueReviewName(Reason);
 			OutDetail = Detail;
 			// clang-format off
 			OutTip = TEXT("Asset folder is used in ") + Detail + TEXT(". ")
 				TEXT("Code may load assets from this folder at runtime. No other references were found.");
 			// clang-format on
-			return;
+			return Reason;
 		}
-		OutReason = bOutside ? TEXT("Outside cue paths") : OutKey;
+		OutReason = bOutside ? TEXT("Outside cue paths") : PjcIssueReviewName(Reason);
 		OutDetail = bCue ? Detail : TEXT("Cooked for ") + Detail;
 		OutTip = bOutside ? OutsideTip : (bCue ? CueTip : CookTip);
+		return Reason;
 	}
 }	// namespace
 
@@ -404,8 +429,9 @@ SPjcTabIssues::~SPjcTabIssues() {
 	UPjcSubsystem::OnScanFinished().Remove(ScanFinishedHandle);
 }
 
-void SPjcTabIssues::ShowCategory(const EPjcIssueCategory InCategory, const bool bShowKept, const FString& InReason) {
-	const bool bSameFilter = InReason.IsEmpty() ? Filters.Num() == 0 : Filters.Num() == 1 && Filters.Contains(InReason);
+void SPjcTabIssues::ShowCategory(const EPjcIssueCategory InCategory, const bool bShowKept, const EPjcUsageReason InReason) {
+	const bool bAll = InReason == EPjcUsageReason::None;
+	const bool bSameFilter = bAll ? Filters.Num() == 0 : Filters.Num() == 1 && Filters.Contains(PjcIssueKey(InReason));
 	if (Category == InCategory && bKept == bShowKept && bSameFilter) return;
 
 	if (Category != InCategory || bKept != bShowKept) {
@@ -418,8 +444,8 @@ void SPjcTabIssues::ShowCategory(const EPjcIssueCategory InCategory, const bool 
 	if (InCategory == EPjcIssueCategory::Corrupted && Result.FilesCorrupted.Num() == 0 && Result.FilesCorruptedKept.Num() > 0) bKept = true;
 	bMarked = false;
 	Filters.Reset();
-	if (InCategory == EPjcIssueCategory::Review && !InReason.IsEmpty()) {
-		Filters.Add(InReason);
+	if (InCategory == EPjcIssueCategory::Review && !bAll) {
+		Filters.Add(PjcIssueKey(InReason));
 	}
 	RebuildRows();
 	DropOldFilters();
@@ -528,13 +554,12 @@ void SPjcTabIssues::RebuildRows() {
 				}
 				if (!FPjcUnusedTree::IsInSet(Result, Asset.PackageName, EPjcAssetSet::Review)) continue;
 
-				FString Key;
 				FString Reason;
 				FString Detail;
 				FString Tip;
-				PjcIssueReviewReason(Result, Asset.PackageName, Key, Reason, Detail, Tip);
-				ReviewReasons.FindOrAdd(Key)++;
-				if (bMarked || (Filters.Num() > 0 && !Filters.Contains(Key))) continue;
+				const EPjcUsageReason ReviewReason = PjcIssueReviewReason(Result, Asset.PackageName, Reason, Detail, Tip);
+				ReviewReasons.FindOrAdd(ReviewReason)++;
+				if (bMarked || (Filters.Num() > 0 && !Filters.Contains(PjcIssueKey(ReviewReason)))) continue;
 
 				const FRowPtr Row = MakeShared<FPjcIssueRow>();
 				Row->Id = Asset.PackageName.ToString();
@@ -542,7 +567,7 @@ void SPjcTabIssues::RebuildRows() {
 				Row->Asset = Index;
 				Row->Name = Asset.AssetName.ToString();
 				Row->Sub = PjcWidgets::GetAssetType(Asset).Label + TEXT(" \u00B7 ") + Asset.PackagePath.ToString().Mid(1);
-				Row->Reason = Key;
+				Row->Reason = PjcIssueReviewName(ReviewReason);
 				Row->Size = Result.GetSize(Asset.PackageName);
 				Row->Cells = {Reason, Detail, PjcFormat::Size(Row->Size)};
 				Row->CellColors = {TEXT("ProjectCleaner.Color.Review"), TEXT("ProjectCleaner.Color.Gray"), NAME_None};
@@ -563,13 +588,16 @@ void SPjcTabIssues::RebuildRows() {
 					const FString* Holder = Kept.Find(Asset.PackageName);
 					if (!Holder) continue;
 
-					FString Key;
 					FString Reason;
 					FString ToDo;
+					const EPjcFailedCause Cause = PjcIssueFailedCause(Asset.PackageName, *Holder, Reason, ToDo);
+					FailedCauses.FindOrAdd(Cause)++;
+					if (Filters.Num() > 0 && !Filters.Contains(PjcIssueKey(Cause))) continue;
+
+					FString CauseName;
+					FString CauseTip;
 					FName Color;
-					PjcIssueFailedCause(Asset.PackageName, *Holder, Key, Reason, ToDo, Color);
-					FailedCauses.FindOrAdd(Key)++;
-					if (Filters.Num() > 0 && !Filters.Contains(Key)) continue;
+					PjcIssueCauseInfo(Cause, CauseName, CauseTip, Color);
 
 					const FRowPtr Row = MakeShared<FPjcIssueRow>();
 					Row->Id = Asset.PackageName.ToString();
@@ -577,7 +605,8 @@ void SPjcTabIssues::RebuildRows() {
 					Row->Asset = Index;
 					Row->Name = Asset.AssetName.ToString();
 					Row->Sub = PjcWidgets::GetAssetType(Asset).Label + TEXT(" \u00B7 ") + Asset.PackagePath.ToString().Mid(1);
-					Row->Reason = Key;
+					Row->Reason = CauseName;
+					Row->Cause = Cause;
 					Row->Size = Result.GetSize(Asset.PackageName);
 					Row->Cells = {Reason, ToDo, PjcFormat::Size(Row->Size)};
 					Row->CellColors = {Color, TEXT("ProjectCleaner.Color.Gray"), NAME_None};
@@ -593,13 +622,13 @@ void SPjcTabIssues::RebuildRows() {
 		case EPjcIssueCategory::Redirectors :
 			for (int32 Index = 0; Index < Redirectors.Num(); ++Index) {
 				const FPjcRedirectorInfo& Info = Redirectors[Index];
-				const FString StateName = PjcIssues::GetStateName(Info.State);
-				if (Filters.Num() > 0 && !Filters.Contains(StateName)) continue;
+				if (Filters.Num() > 0 && !Filters.Contains(PjcIssueKey(Info.State))) continue;
 				const FString Path = Info.Asset.PackageName.ToString();
 				const FString Final = Info.FinalTarget.ToString();
 				const FRowPtr Row = MakeShared<FPjcIssueRow>();
 				Row->Id = Path;
 				Row->Redirector = Index;
+				Row->NumUsers = Info.UsedBy.Num();
 				Row->Name = FPackageName::GetShortName(Info.Asset.PackageName);
 				Row->Sub = FPaths::GetPath(Path).Mid(1);
 				Row->ToolTip = Path;
@@ -703,7 +732,15 @@ void SPjcTabIssues::RebuildRows() {
 
 TArray<SPjcTabIssues::FColumn> SPjcTabIssues::GetColumns() const {
 	TArray<FColumn> Columns;
-	const auto Add = [&Columns](const TCHAR* Label, float Width, float Fill, bool bRight, bool bMono, const TCHAR* ToolTip = TEXT("")) {
+	const auto Add = [&Columns](
+						 const TCHAR* Label,
+						 float Width,
+						 float Fill,
+						 bool bRight,
+						 bool bMono,
+						 const TCHAR* ToolTip = TEXT(""),
+						 const ESortBy SortBy = ESortBy::Text
+					 ) {
 		FColumn& Column = Columns.AddDefaulted_GetRef();
 		Column.Id = Columns.Num() == 1 ? PjcIssueColFirst : FName {Label};
 		Column.Label = Label;
@@ -712,6 +749,7 @@ TArray<SPjcTabIssues::FColumn> SPjcTabIssues::GetColumns() const {
 		Column.bRight = bRight;
 		Column.bMono = bMono;
 		Column.ToolTip = ToolTip;
+		Column.SortBy = SortBy;
 	};
 
 	switch (Category) {
@@ -719,24 +757,24 @@ TArray<SPjcTabIssues::FColumn> SPjcTabIssues::GetColumns() const {
 			Add(TEXT("Asset"), 0.0f, 1.0f, false, false);
 			Add(TEXT("Reason"), 170.0f, 0.0f, false, false, TEXT("Reason for review"));
 			Add(TEXT("Detail"), 0.0f, 0.6f, false, false);
-			Add(TEXT("Size"), 90.0f, 0.0f, true, true);
+			Add(TEXT("Size"), 90.0f, 0.0f, true, true, TEXT(""), ESortBy::Size);
 			break;
 		case EPjcIssueCategory::Failed :
 			Add(TEXT("Asset"), 0.0f, 1.0f, false, false);
 			Add(TEXT("Reason"), 0.0f, 0.8f, false, false, TEXT("Reason the delete failed"));
 			Add(TEXT("What to do"), 0.0f, 0.8f, false, false);
-			Add(TEXT("Size"), 90.0f, 0.0f, true, true);
+			Add(TEXT("Size"), 90.0f, 0.0f, true, true, TEXT(""), ESortBy::Size);
 			break;
 		case EPjcIssueCategory::Redirectors :
 			Add(TEXT("Redirector"), 0.0f, 1.0f, false, false);
 			Add(TEXT("Points to"), 0.0f, 0.8f, false, false, TEXT("Target asset"));
-			Add(TEXT("Used by"), 80.0f, 0.0f, true, true, TEXT("Assets that use the redirector"));
+			Add(TEXT("Used by"), 80.0f, 0.0f, true, true, TEXT("Assets that use the redirector"), ESortBy::Users);
 			Add(TEXT("State"), 130.0f, 0.0f, false, false);
 			break;
 		case EPjcIssueCategory::External :
 			Add(TEXT("File"), 0.0f, 1.0f, false, false);
 			Add(TEXT("Type"), 80.0f, 0.0f, false, true);
-			Add(TEXT("Size"), 90.0f, 0.0f, true, true);
+			Add(TEXT("Size"), 90.0f, 0.0f, true, true, TEXT(""), ESortBy::Size);
 			if (bKept) {
 				Add(TEXT("Kept by"), 220.0f, 0.0f, false, false, TEXT("Reason the file is kept"));
 			}
@@ -746,7 +784,7 @@ TArray<SPjcTabIssues::FColumn> SPjcTabIssues::GetColumns() const {
 			break;
 		case EPjcIssueCategory::Corrupted :
 			Add(TEXT("File"), 0.0f, 1.0f, false, false);
-			Add(TEXT("Size"), 90.0f, 0.0f, true, true);
+			Add(TEXT("Size"), 90.0f, 0.0f, true, true, TEXT(""), ESortBy::Size);
 			Add(TEXT("Problem"), 0.0f, 0.6f, false, false);
 			break;
 		case EPjcIssueCategory::Empty : Add(TEXT("Folder"), 0.0f, 1.0f, false, false); break;
@@ -883,22 +921,23 @@ void SPjcTabIssues::ApplyFilter() {
 	const TArray<FColumn> Columns = GetColumns();
 	if (Columns.IsValidIndex(SortColumn)) {
 		const int32 Cell = SortColumn - 1;
-		const FString& Label = Columns[SortColumn].Label;
-		const bool bSize = Label == TEXT("Size");
-		const bool bCount = Label == TEXT("Used by");
+		const ESortBy SortBy = Columns[SortColumn].SortBy;
 		const bool bAscending = SortMode == EColumnSortMode::Ascending;
-		Rows.Sort([Cell, bSize, bCount, bAscending](const FRowPtr& A, const FRowPtr& B) {
+		Rows.Sort([Cell, SortBy, bAscending](const FRowPtr& A, const FRowPtr& B) {
 			int32 Compare = 0;
 			if (Cell < 0) {
 				Compare = A->Name.Compare(B->Name, ESearchCase::IgnoreCase);
 			}
-			else if (bSize) {
+			else if (SortBy == ESortBy::Size) {
 				Compare = A->Size < B->Size ? -1 : (A->Size > B->Size ? 1 : 0);
+			}
+			else if (SortBy == ESortBy::Users) {
+				Compare = A->NumUsers - B->NumUsers;
 			}
 			else {
 				const FString X = A->Cells.IsValidIndex(Cell) ? A->Cells[Cell] : FString {};
 				const FString Y = B->Cells.IsValidIndex(Cell) ? B->Cells[Cell] : FString {};
-				Compare = bCount ? FCString::Atoi(*X) - FCString::Atoi(*Y) : X.Compare(Y, ESearchCase::IgnoreCase);
+				Compare = X.Compare(Y, ESearchCase::IgnoreCase);
 			}
 			if (Compare == 0) return A->Name < B->Name;
 			return bAscending ? Compare < 0 : Compare > 0;
@@ -1858,25 +1897,24 @@ void SPjcTabIssues::RebuildFilters() {
 	if (Category == EPjcIssueCategory::Failed && FailedCauses.Num() > 0) {
 		AddHeading(TEXT("CAUSE FILTERS"), TEXT("Filters by reason the delete failed"));
 		AddPill(FString {}, TEXT("All"), TEXT("All assets that could not be deleted"), Accent, GetCount(EPjcIssueCategory::Failed));
-		TArray<FString> Keys;
-		FailedCauses.GenerateKeyArray(Keys);
-		Keys.Sort();
-		for (const auto& Key : Keys) {
-			FName Color = TEXT("ProjectCleaner.Color.Red");
-			FString ToolTip = TEXT("Still in use by the editor. Force delete clears these references.");
-			if (Key == PjcIssueCauseRevisionControl) {
-				Color = TEXT("ProjectCleaner.Color.Yellow");
-				ToolTip = TEXT("Checked out by someone else, not at the latest revision, or used by such an asset. Force delete cannot remove them.");
-			}
-			else if (Key == TEXT("Referenced")) {
-				Color = TEXT("ProjectCleaner.Color.Link");
-				ToolTip = TEXT("Referenced by another saved asset. Force delete breaks this reference.");
-			}
-			else if (Key == TEXT("Other")) {
-				Color = TEXT("ProjectCleaner.Color.Gray");
-				ToolTip = TEXT("Not deleted by the editor. See the Output Log.");
-			}
-			AddPill(Key, Key, ToolTip, PjcWidgets::GetColor(Color), FailedCauses[Key]);
+		struct FCausePill
+		{
+			EPjcFailedCause Cause;
+			FString Name;
+			FString ToolTip;
+			FName Color;
+		};
+		TArray<FCausePill> Causes;
+		for (const auto& Pair : FailedCauses) {
+			FCausePill& Pill = Causes.AddDefaulted_GetRef();
+			Pill.Cause = Pair.Key;
+			PjcIssueCauseInfo(Pill.Cause, Pill.Name, Pill.ToolTip, Pill.Color);
+		}
+		Causes.Sort([](const FCausePill& A, const FCausePill& B) {
+			return A.Name < B.Name;
+		});
+		for (const FCausePill& Pill : Causes) {
+			AddPill(PjcIssueKey(Pill.Cause), Pill.Name, Pill.ToolTip, PjcWidgets::GetColor(Pill.Color), FailedCauses[Pill.Cause]);
 		}
 		bHasFilters = true;
 	}
@@ -1885,13 +1923,15 @@ void SPjcTabIssues::RebuildFilters() {
 	if (Category == EPjcIssueCategory::Review && (NumReview > 0 || NumMarked > 0)) {
 		AddHeading(TEXT("REASON FILTERS"), TEXT("Filters by reason for review"));
 		AddPill(FString {}, TEXT("All"), TEXT("Every asset to review"), Accent, NumReview);
-		TArray<FString> Keys;
-		ReviewReasons.GenerateKeyArray(Keys);
-		Keys.Sort();
-		for (const auto& Key : Keys) {
-			const bool bCue = Key.Contains(TEXT("Cue"));
+		TArray<EPjcUsageReason> Reasons;
+		ReviewReasons.GenerateKeyArray(Reasons);
+		Reasons.Sort([](const EPjcUsageReason A, const EPjcUsageReason B) {
+			return FString {PjcIssueReviewName(A)} < PjcIssueReviewName(B);
+		});
+		for (const EPjcUsageReason Reason : Reasons) {
+			const bool bCue = Reason == EPjcUsageReason::GameplayCueNotFired;
 			const FLinearColor Color = PjcWidgets::GetColor(bCue ? "ProjectCleaner.Color.Reason.GameplayCue" : "ProjectCleaner.Color.Review");
-			AddPill(Key, Key, FString {}, Color, ReviewReasons[Key]);
+			AddPill(PjcIssueKey(Reason), PjcIssueReviewName(Reason), FString {}, Color, ReviewReasons[Reason]);
 		}
 		if (NumMarked > 0) {
 			// decided ones apart from the ones to decide, as the Loaded filter of the Inspector
@@ -1940,7 +1980,7 @@ void SPjcTabIssues::RebuildFilters() {
 								  .Num();
 			if (Num == 0) continue;
 			const FString Name = PjcIssues::GetStateName(State.Key);
-			AddPill(Name, Name, PjcIssues::GetStateDescription(State.Key), PjcWidgets::GetColor(State.Value), Num);
+			AddPill(PjcIssueKey(State.Key), Name, PjcIssues::GetStateDescription(State.Key), PjcWidgets::GetColor(State.Value), Num);
 		}
 		bHasFilters = true;
 	}
@@ -2033,7 +2073,7 @@ void SPjcTabIssues::OnSort(EColumnSortPriority::Type Priority, const FName& Colu
 
 	// a new column starts with the biggest sizes and counts, names a to z
 	if (Index != SortColumn) {
-		const bool bNumber = Columns[Index].Label == TEXT("Size") || Columns[Index].Label == TEXT("Used by");
+		const bool bNumber = Columns[Index].SortBy != ESortBy::Text;
 		Mode = bNumber ? EColumnSortMode::Descending : EColumnSortMode::Ascending;
 	}
 	SortColumn = Index;
@@ -2168,14 +2208,14 @@ FReply SPjcTabIssues::OnListKeyDown(const FGeometry& Geometry, const FKeyEvent& 
 
 bool SPjcTabIssues::CanForceDelete(const TArray<FRowPtr>& InRows) {
 	return InRows.ContainsByPredicate([](const FRowPtr& Row) {
-		return Row->Reason != PjcIssueCauseRevisionControl;
+		return Row->Cause != EPjcFailedCause::VersionControl;
 	});
 }
 
 void SPjcTabIssues::ForceDeleteRows(const TArray<FRowPtr>& InRows) {
 	TArray<FName> Packages;
 	for (const auto& Row : InRows) {
-		if (Row->Reason != PjcIssueCauseRevisionControl) Packages.Add(Row->Package);
+		if (Row->Cause != EPjcFailedCause::VersionControl) Packages.Add(Row->Package);
 	}
 	// asks first, then scans again: the list is rebuilt
 	if (Packages.Num() > 0) PjcActions::ForceDelete(Packages, true, true);

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "PjcTypes.h"
 
 class FTabManager;
 
@@ -28,10 +29,10 @@ namespace PjcTabs
 	void ShowFolder(const TWeakPtr<FTabManager>& Tabs, const FString& Path);
 
 	// Shows a list of Assets, only the assets of one reason when given
-	void ShowSet(const TWeakPtr<FTabManager>& Tabs, const EPjcAssetSet Set, const FString& Reason = FString {});
+	void ShowSet(const TWeakPtr<FTabManager>& Tabs, const EPjcAssetSet Set, const EPjcUsageReason Reason = EPjcUsageReason::None);
 
 	// Shows a category of Issues, EPjcIssueCategory as number; for assets to review only one reason when given
-	void ShowIssues(const TWeakPtr<FTabManager>& Tabs, const uint8 Category, const FString& Reason = FString {});
+	void ShowIssues(const TWeakPtr<FTabManager>& Tabs, const uint8 Category, const EPjcUsageReason Reason = EPjcUsageReason::None);
 
 	// Shows the assets the last delete could not remove: Issues, Delete failed
 	void ShowNotDeleted(const TWeakPtr<FTabManager>& Tabs);

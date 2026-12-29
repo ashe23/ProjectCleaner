@@ -27,9 +27,6 @@
 namespace
 {
 	// unity builds join files: names unique to this file
-	const TCHAR* PjcOverviewReasonEditor = TEXT("Editor assets");
-	const TCHAR* PjcOverviewReasonCooked = TEXT("Packaged by last cook");
-
 	FLinearColor PjcOverviewMarked() {
 		return PjcWidgets::GetColor("ProjectCleaner.Color.Marked");
 	}
@@ -124,16 +121,15 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 							const FSlateColor& NumberColor,
 							const FString& ToolTip,
 							const EPjcAssetSet Set,
-							const FString& Reason,
 							const FString& RowClickTip = FString {}
 						) {
 		const FString Size = Total.Num > 0 ? PjcFormat::Size(Total.Size) : FString {};
 		const FString Share = Total.Num > 0 ? PjcFormat::Percent(Total.Size, All.Size) : FString {};
-		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this, Set, Reason]() {
-			OnShowSet.ExecuteIfBound(Set, Reason);
+		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this, Set]() {
+			OnShowSet.ExecuteIfBound(Set, EPjcUsageReason::None);
 		});
-		const TAttribute<bool> IsOn = TAttribute<bool>::Create([this, Set, Reason]() {
-			return IsSetShown.IsBound() && IsSetShown.Execute(Set, Reason);
+		const TAttribute<bool> IsOn = TAttribute<bool>::Create([this, Set]() {
+			return IsSetShown.IsBound() && IsSetShown.Execute(Set, EPjcUsageReason::None);
 		});
 		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(Name, ToolTip, RowClickTip.IsEmpty() ? ClickTip : RowClickTip);
 		// clang-format off
@@ -149,12 +145,10 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeStatus() {
 	FPjcOverview::FTotal Used = Overview.Used;
 	Used.Num += Overview.EditorOnly.Num;
 	Used.Size += Overview.EditorOnly.Size;
-	AddRow(TEXT("Used"), ColorUsed, Used, Plain, UsedTip, EPjcAssetSet::Used, FString {});
+	AddRow(TEXT("Used"), ColorUsed, Used, Plain, UsedTip, EPjcAssetSet::Used);
 	AddReasonRows(Rows);
-	AddRow(
-		TEXT("Review"), ColorReview, Overview.Review, ReviewNumber, ReviewTip, EPjcAssetSet::Review, FString {}, TEXT("Click to open them in Issues")
-	);
-	AddRow(TEXT("Unused"), ColorUnused, Overview.Unused, UnusedNumber, UnusedTip, EPjcAssetSet::Unused, FString {});
+	AddRow(TEXT("Review"), ColorReview, Overview.Review, ReviewNumber, ReviewTip, EPjcAssetSet::Review, TEXT("Click to open them in Issues"));
+	AddRow(TEXT("Unused"), ColorUnused, Overview.Unused, UnusedNumber, UnusedTip, EPjcAssetSet::Unused);
 
 	// storage by size
 	TArray<PjcWidgets::FBarSegment> Segments;
@@ -194,16 +188,9 @@ void SPjcOverviewPanel::AddReasonRows(const TSharedRef<SVerticalBox>& Rows) {
 	// why used: the assets where a chain starts by their reason, then everything they
 	// reference as Dependencies, Other last. Compact: small, under the Used name
 	TArray<FPjcOverview::FReason> Sorted = Overview.Reasons;
-	const auto Rank = [](const FPjcOverview::FReason& Row) {
-		FString Name;
-		FString ToolTip;
-		FLinearColor Color;
-		GetReasonInfo(Row.Reason, Name, ToolTip, Color);
-		return Row.Reason == EPjcUsageReason::Dependency ? 1 : (Name.Equals(TEXT("Other")) ? 2 : 0);
-	};
-	Sorted.Sort([&Rank](const FPjcOverview::FReason& A, const FPjcOverview::FReason& B) {
-		const int32 RankA = Rank(A);
-		const int32 RankB = Rank(B);
+	Sorted.Sort([](const FPjcOverview::FReason& A, const FPjcOverview::FReason& B) {
+		const int32 RankA = GetReasonRank(A.Reason);
+		const int32 RankB = GetReasonRank(B.Reason);
 		return RankA != RankB ? RankA < RankB : A.Total.Num > B.Total.Num;
 	});
 
@@ -229,11 +216,12 @@ void SPjcOverviewPanel::AddReasonRows(const TSharedRef<SVerticalBox>& Rows) {
 			More = TEXT("Through ") + FString::Join(Parts, TEXT(" \u00B7 ")) + TEXT("\n");
 		}
 		const TSharedRef<SToolTip> Tip = PjcWidgets::MakeToolTip(Name, Description, More + TEXT("Click to list them on the right"));
-		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this, Name]() {
-			OnShowSet.ExecuteIfBound(EPjcAssetSet::Used, Name);
+		const EPjcUsageReason Reason = Row.Reason;
+		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this, Reason]() {
+			OnShowSet.ExecuteIfBound(EPjcAssetSet::Used, Reason);
 		});
-		const TAttribute<bool> IsOn = TAttribute<bool>::Create([this, Name]() {
-			return IsSetShown.IsBound() && IsSetShown.Execute(EPjcAssetSet::Used, Name);
+		const TAttribute<bool> IsOn = TAttribute<bool>::Create([this, Reason]() {
+			return IsSetShown.IsBound() && IsSetShown.Execute(EPjcAssetSet::Used, Reason);
 		});
 		const FSlateColor Muted = FSlateColor::UseSubduedForeground();
 		// clang-format off
@@ -619,10 +607,10 @@ TSharedRef<SWidget> SPjcOverviewPanel::MakeCookNumbers(const FCook& Cook) const 
 		const FString CheckNum = TEXT("\u26A0 ") + PjcFormat::Count(Ship.UnusedShipped.Num);
 		const FSlateColor CheckColor {PjcWidgets::GetColor("ProjectCleaner.Color.Review")};
 		const FSimpleDelegate OnClick = FSimpleDelegate::CreateLambda([this]() {
-			OnShowSet.ExecuteIfBound(EPjcAssetSet::Review, PjcOverviewReasonCooked);
+			OnShowSet.ExecuteIfBound(EPjcAssetSet::Review, EPjcUsageReason::CookPackaged);
 		});
 		const TAttribute<bool> IsOn = TAttribute<bool>::Create([this]() {
-			return IsSetShown.IsBound() && IsSetShown.Execute(EPjcAssetSet::Review, PjcOverviewReasonCooked);
+			return IsSetShown.IsBound() && IsSetShown.Execute(EPjcAssetSet::Review, EPjcUsageReason::CookPackaged);
 		});
 		const FString CheckSize = PjcFormat::Size(Ship.UnusedShipped.Size);
 		AddRow(MakeRow(WarnColor, TEXT("Unused, shipped"), CheckNum, CheckColor, CheckSize, TEXT("\u203A"), Tip, OnClick, IsOn));
@@ -823,6 +811,19 @@ FString SPjcOverviewPanel::FormatAgo(const FDateTime& UtcTime) {
 	return FString::Printf(TEXT("%d day%s ago"), Days, Days == 1 ? TEXT("") : TEXT("s"));
 }
 
+int32 SPjcOverviewPanel::GetReasonRank(const EPjcUsageReason Reason) {
+	switch (Reason) {
+		case EPjcUsageReason::Dependency :			return 1;
+		// no name of their own: Other
+		case EPjcUsageReason::FolderLabelAsset :
+		case EPjcUsageReason::CookPackaged :
+		case EPjcUsageReason::GameplayCueNotFired :
+		case EPjcUsageReason::EngineContentOnly :
+		case EPjcUsageReason::FolderInCode :		return 2;
+		default :									return 0;
+	}
+}
+
 void SPjcOverviewPanel::GetReasonInfo(const EPjcUsageReason Reason, FString& OutName, FString& OutToolTip, FLinearColor& OutColor) {
 	FName Color {"ProjectCleaner.Color.Reason.Other"};
 	switch (Reason) {
@@ -863,7 +864,7 @@ void SPjcOverviewPanel::GetReasonInfo(const EPjcUsageReason Reason, FString& Out
 			Color = "ProjectCleaner.Color.Reason.Localized";
 			break;
 		case EPjcUsageReason::Editor :
-			OutName = PjcOverviewReasonEditor;
+			OutName = TEXT("Editor assets");
 			OutToolTip = TEXT("Editor utilities, validators, scriptable tools and editor tool data.");
 			Color = "ProjectCleaner.Color.Editor";
 			break;

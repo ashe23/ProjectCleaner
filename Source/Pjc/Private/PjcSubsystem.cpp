@@ -4161,6 +4161,8 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 	GetRevisionControlBlocks(ReferencerNames.Array(), Blocked, true);
 
 	// an asset that also uses a broken redirector stays as it is: a save would empty that reference for good
+	TSet<FName> UsesBroken;
+	TSet<FName> ReadOnly;
 	TMap<FName, bool> BrokenByPackage;
 	const auto IsBrokenRedirector = [&](const FName Package) {
 		if (const bool* Known = BrokenByPackage.Find(Package)) return *Known;
@@ -4184,6 +4186,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		AssetRegistry.GetDependencies(ReferencerName, Dependencies);
 		if (const FName* Broken = Dependencies.FindByPredicate(IsBrokenRedirector)) {
 			Result.NotResaved.Add(ReferencerName, TEXT("also uses the broken redirector ") + FPackageName::GetShortName(*Broken));
+			UsesBroken.Add(ReferencerName);
 		}
 	}
 
@@ -4247,6 +4250,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		UPackage* Package = PackagesToSave[Index];
 		if (IFileManager::Get().IsReadOnly(*PackageFiles[Index])) {
 			Result.NotResaved.Add(Package->GetFName(), TEXT("file is read-only (not checked out)"));
+			ReadOnly.Add(Package->GetFName());
 			continue;
 		}
 		if (!UEditorLoadingAndSavingUtils::SavePackages({Package}, false)) {
@@ -4286,8 +4290,8 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 			if (!Why) continue;
 
 			NotResaved.Add(FString::Printf(TEXT("%s (%s)"), *FPackageName::GetShortName(Referencer), **Why));
-			bReadOnly |= Why->Contains(TEXT("read-only"));
-			bBroken |= Why->Contains(TEXT("broken redirector"));
+			bReadOnly |= ReadOnly.Contains(Referencer);
+			bBroken |= UsesBroken.Contains(Referencer);
 			bRevisionControl |= Blocked.Contains(Referencer);
 		}
 		if (User && !GetFinalDestination(RedirectorObject) && !Options.bClearBroken) {

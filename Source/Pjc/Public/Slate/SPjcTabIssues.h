@@ -28,6 +28,16 @@ enum class EPjcIssueCategory : uint8
 	Failed,
 };
 
+// Why the last delete kept an asset
+enum class EPjcFailedCause : uint8
+{
+	None,
+	VersionControl,
+	Referenced,
+	Memory,
+	Other,
+};
+
 // Row of an Issues list: the first column is a name with a tag and a muted path, then plain cells
 struct FPjcIssueRow
 {
@@ -43,15 +53,17 @@ struct FPjcIssueRow
 	TArray<FName> CellColors;
 	FString ToolTip;
 	int64 Size = -1;
+	// Redirectors: assets that use it
+	int32 NumUsers = 0;
 	// Index into the redirectors
 	int32 Redirector = INDEX_NONE;
 	// Assets to review: the asset, index into FPjcScanResult::Assets
 	FName Package;
 	int32 Asset = INDEX_NONE;
-	// Why a kept file is kept
+	// Why it is listed or kept, as shown
 	FString Reason;
-	// What the filters of the list match: reason to review, redirector state, why kept
-	FString FilterKey;
+	// Delete failed: what force delete may do depends on it
+	EPjcFailedCause Cause = EPjcFailedCause::None;
 };
 
 /**
@@ -71,7 +83,7 @@ class SPjcTabIssues final : public SCompoundWidget
 	virtual ~SPjcTabIssues() override;
 
 	// Shows a category; for external files the kept ones when asked, for assets to review only one reason when given
-	void ShowCategory(const EPjcIssueCategory InCategory, const bool bShowKept = false, const FString& InReason = FString {});
+	void ShowCategory(const EPjcIssueCategory InCategory, const bool bShowKept = false, const EPjcUsageReason InReason = EPjcUsageReason::None);
 
 	EPjcIssueCategory GetCategory() const {
 		return Category;
@@ -86,13 +98,21 @@ class SPjcTabIssues final : public SCompoundWidget
 	}
 
 	// Delete failed: rows per cause, before the cause filters
-	const TMap<FString, int32>& GetFailedCauses() const {
+	const TMap<EPjcFailedCause, int32>& GetFailedCauses() const {
 		return FailedCauses;
 	}
 
   private:
 
 	using FRowPtr = TSharedPtr<FPjcIssueRow>;
+
+	// What a column sorts by
+	enum class ESortBy : uint8
+	{
+		Text,
+		Size,
+		Users,
+	};
 
 	struct FColumn
 	{
@@ -104,6 +124,7 @@ class SPjcTabIssues final : public SCompoundWidget
 		bool bRight = false;
 		bool bMono = false;
 		FString ToolTip;
+		ESortBy SortBy = ESortBy::Text;
 	};
 
 	void OnScanFinished();
@@ -192,9 +213,9 @@ class SPjcTabIssues final : public SCompoundWidget
 	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
 	// Assets to review, and how many of each reason
 	int32 NumReview = 0;
-	TMap<FString, int32> ReviewReasons;
+	TMap<EPjcUsageReason, int32> ReviewReasons;
 	// Delete failed: how many assets each cause keeps
-	TMap<FString, int32> FailedCauses;
+	TMap<EPjcFailedCause, int32> FailedCauses;
 	TSharedPtr<SBox> ListBox;
 	TSharedPtr<SListView<FRowPtr>> ListView;
 };
