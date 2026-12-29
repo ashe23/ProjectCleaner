@@ -638,5 +638,7 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static FString GetEngineReferencedDetail(const FAssetData& Asset);
 	// Loads the assets of a batch. False when some did not load, or the user stopped it
 	static bool BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObject*>& LoadedAssets, bool& bOutCanceled);
+	// Takes out the assets that something outside the list references on disk: the engine deletes none of a list then
+	static void RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets);
 	static int32 BucketDelete(const TArray<UObject*>& LoadedAssets);
 };

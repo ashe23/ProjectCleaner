@@ -97,6 +97,8 @@ struct FPjcPlace
 
 	// "CharacterMesh0 > Skeletal Mesh Asset"
 	FString GetText() const;
+	// The first full path in two parts: all before the property, and the property
+	void GetFullParts(FString& OutPath, FString& OutProperty) const;
 	// The property without its slot number, to group by it
 	FString GetGroup() const;
 

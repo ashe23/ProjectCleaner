@@ -384,6 +384,89 @@ namespace PjcWidgets
 		// clang-format on
 	}
 
+	TSharedRef<SWidget>
+	MakeTab(const FString& Label, const int32 Num, const TAttribute<bool>& bOn, TFunction<void()> OnClick, const FString& ToolTip) {
+		const auto Pick = [bOn](const FName On, const FName Off) {
+			return TAttribute<FSlateColor>::Create(TAttribute<FSlateColor>::FGetter::CreateLambda([bOn, On, Off]() {
+				return FSlateColor {GetColor(bOn.Get() ? On : Off)};
+			}));
+		};
+		// clang-format off
+		const TSharedRef<SButton> Tab = SNew(SButton)
+			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
+			.ContentPadding(FMargin {0.0f})
+			.Cursor(EMouseCursor::Hand)
+			.OnClicked_Lambda([OnClick]() {
+				OnClick();
+				return FReply::Handled();
+			})
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 4.0f, 0.0f, 6.0f})
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 8.0f, 0.0f})
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(Label))
+						.Font(FPjcStyles::GetFont("Regular", 10))
+						.ColorAndOpacity(Pick("ProjectCleaner.Color.Strong", "ProjectCleaner.Color.Muted"))
+					]
+					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+					[
+						SNew(SBorder)
+						.BorderImage(FPjcStyles::Get().GetBrush("ProjectCleaner.Pill"))
+						.BorderBackgroundColor(Pick("ProjectCleaner.Color.Marked", "ProjectCleaner.Color.Hover"))
+						.Padding(FMargin {8.0f, 1.0f})
+						[
+							SNew(STextBlock)
+							.Text(FText::FromString(PjcFormat::Count(Num)))
+							.Font(GetFontMono(8))
+							.ColorAndOpacity(Pick("ProjectCleaner.Color.Link", "ProjectCleaner.Color.Muted"))
+						]
+					]
+				]
+				+ SVerticalBox::Slot().AutoHeight()
+				[
+					SNew(SBox).HeightOverride(2.0f)
+					[
+						SNew(SImage)
+						.Image(FCoreStyle::Get().GetBrush("WhiteBrush"))
+						.ColorAndOpacity_Lambda([bOn]() {
+							return FSlateColor {bOn.Get() ? GetColor("ProjectCleaner.Color.Accent") : FLinearColor::Transparent};
+						})
+					]
+				]
+			];
+		// clang-format on
+		if (!ToolTip.IsEmpty()) Tab->SetToolTip(MakeToolTip(FText::FromString(ToolTip)));
+		return Tab;
+	}
+
+	TSharedRef<SWidget> MakeTabStrip(const TArray<TSharedRef<SWidget>>& Tabs, const float PadLeft) {
+		const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		// clang-format off
+		for (const TSharedRef<SWidget>& Tab : Tabs) {
+			Row->AddSlot().AutoWidth().Padding(FMargin {0.0f, 0.0f, 20.0f, 0.0f})
+			[
+				Tab
+			];
+		}
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {PadLeft, 0.0f})
+			[
+				Row
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SBox).HeightOverride(1.0f)
+				[
+					SNew(SImage).Image(FCoreStyle::Get().GetBrush("WhiteBrush")).ColorAndOpacity(GetColor("ProjectCleaner.Color.Line"))
+				]
+			];
+		// clang-format on
+	}
+
 	TSharedRef<SWidget> MakeStepMark(TFunction<bool()> IsDone, TFunction<bool()> IsRunning) {
 		const FSlateColor Ok {GetColor("ProjectCleaner.Color.Ok")};
 		// clang-format off

@@ -441,6 +441,14 @@ FString FPjcPlace::GetText() const {
 	return Object.IsEmpty() ? Property : Object + PjcPlaceArrow + Property;
 }
 
+void FPjcPlace::GetFullParts(FString& OutPath, FString& OutProperty) const {
+	const FString First = Full.Num() > 0 ? Full[0] : GetText();
+	if (First.Split(PjcPlaceArrow, &OutPath, &OutProperty, ESearchCase::CaseSensitive, ESearchDir::FromEnd)) return;
+
+	OutPath.Reset();
+	OutProperty = First;
+}
+
 FString FPjcPlace::GetGroup() const {
 	const int32 Slot = PjcPlaceSlotAt(Property);
 	return Slot == INDEX_NONE ? Property : Property.Left(Slot).TrimEnd();

@@ -631,26 +631,14 @@ TSharedRef<SWidget> SPjcInspectorList::MakeAssetRow(const FItemPtr& Item) {
 
 TSharedRef<SWidget> SPjcInspectorList::MakePlaceRow(const FItemPtr& Item) {
 	const FPjcPlace& Place = GetWhere(Item->Link).Places[Item->Place];
-	const TSharedRef<SHorizontalBox> Property = SNew(SHorizontalBox);
+	FString Path;
+	FString Property;
+	Place.GetFullParts(Path, Property);
+	const FString Times = Place.Full.Num() > 1 ? FString::Printf(TEXT("%d times"), Place.Full.Num()) : FString {};
 	// clang-format off
-	Property->AddSlot().AutoWidth().VAlign(VAlign_Center)
-	[
-		PjcInspectorUi::MakeText(Place.Property, "Strong")
-	];
-	if (Place.Full.Num() > 1) {
-		Property->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 0.0f, 0.0f})
-		[
-			PjcInspectorUi::MakeText(FString::Printf(TEXT("%d times"), Place.Full.Num()), "Muted")
-		];
-	}
-	const TSharedRef<SWidget> Name = SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {Item->bInGroup ? 66.0f : 52.0f, 0.0f, 8.0f, 0.0f})
+	const TSharedRef<SWidget> Name = SNew(SBox).Padding(FMargin {Item->bInGroup ? 66.0f : 52.0f, 0.0f, 0.0f, 0.0f})
 		[
 			PjcInspectorUi::MakeText(Place.Kind, "Muted")
-		]
-		+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
-		[
-			SNew(SPjcFitText).Text(Place.Object).Font(PjcInspectorUi::GetTextFont())
 		];
 	return SNew(SBorder)
 		.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
@@ -658,7 +646,7 @@ TSharedRef<SWidget> SPjcInspectorList::MakePlaceRow(const FItemPtr& Item) {
 		.Padding(0.0f)
 		.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(FString::Join(Place.Full, TEXT("\n")))))
 		[
-			PjcInspectorUi::MakeCells(GetColumns(), {Name, Property})
+			PjcInspectorUi::MakeCells(GetColumns(), {Name, PjcInspectorUi::MakePath(Path, Property, Times)})
 		];
 	// clang-format on
 }

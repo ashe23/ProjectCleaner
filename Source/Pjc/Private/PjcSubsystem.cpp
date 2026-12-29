@@ -5667,7 +5667,11 @@ int32 UPjcSubsystem::DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Asset
 			}
 		}
 
-		// regular delete: it still refuses when a kept asset references any of them on disk
+		// regular delete, all or none: a kept asset that references one of them on disk keeps them all
+		TArray<UObject*> Free = Group;
+		RemoveAssetsHeldOnDisk(Free);
+		if (Free.Num() < Group.Num()) continue;
+
 		NumDeleted += ObjectTools::DeleteObjects(Group, false);
 	}
 
@@ -5796,14 +5800,45 @@ bool UPjcSubsystem::BucketPrepare(const TArray<FAssetData>& Bucket, TArray<UObje
 	return bLoaded;
 }
 
+void UPjcSubsystem::RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets) {
+	TSet<FName> Packages;
+	for (const UObject* Asset : Assets) {
+		Packages.Add(Asset->GetOutermost()->GetFName());
+	}
+
+	// one that stays keeps what it references: repeat until nothing changes
+	bool bChanged = true;
+	while (bChanged) {
+		bChanged = false;
+		for (int32 Index = Assets.Num() - 1; Index >= 0; --Index) {
+			const FName Package = Assets[Index]->GetOutermost()->GetFName();
+			TArray<FName> Referencers;
+			GetModuleAssetRegistry().Get().GetReferencers(Package, Referencers);
+			const bool bHeld = Referencers.ContainsByPredicate([&Packages, Package](const FName Referencer) {
+				return Referencer != Package && !Packages.Contains(Referencer);
+			});
+			if (!bHeld) continue;
+
+			Packages.Remove(Package);
+			Assets.RemoveAt(Index);
+			bChanged = true;
+		}
+	}
+}
+
 int32 UPjcSubsystem::BucketDelete(const TArray<UObject*>& LoadedAssets) {
-	const int32 NumDeleted = ObjectTools::DeleteObjects(LoadedAssets, false);
-	if (NumDeleted > 0 || LoadedAssets.Num() < 2) return NumDeleted;
+	// the engine refuses the others, each with a warning. The ones only folder labels reference are deleted later
+	TArray<UObject*> Free = LoadedAssets;
+	RemoveAssetsHeldOnDisk(Free);
+	if (Free.Num() == 0) return 0;
+
+	const int32 NumDeleted = ObjectTools::DeleteObjects(Free, false);
+	if (NumDeleted > 0 || Free.Num() < 2) return NumDeleted;
 
 	// engine deletes all or nothing: one asset still referenced in memory blocks the whole bucket. Retry one by one,
 	// never force delete, a live reference means something uses that asset even when no saved asset does
 	TArray<TWeakObjectPtr<UObject>> Remaining;
-	for (UObject* Asset : LoadedAssets) {
+	for (UObject* Asset : Free) {
 		Remaining.Add(Asset);
 	}
 
@@ -5816,7 +5851,11 @@ int32 UPjcSubsystem::BucketDelete(const TArray<UObject*>& LoadedAssets) {
 		bProgress = false;
 		for (int32 i = Remaining.Num() - 1; i >= 0; --i) {
 			UObject* Asset = Remaining[i].Get();
-			if (Asset && ObjectTools::DeleteObjects({Asset}, false) == 0) continue;
+			if (Asset) {
+				TArray<UObject*> Single {Asset};
+				RemoveAssetsHeldOnDisk(Single);
+				if (Single.Num() == 0 || ObjectTools::DeleteObjects(Single, false) == 0) continue;
+			}
 
 			// deleted, or gone together with an asset deleted before
 			Remaining.RemoveAt(i);

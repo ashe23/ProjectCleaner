@@ -111,6 +111,9 @@ namespace PjcInspectorUi
 	// Target: the asset that Holder uses. Link: the reference, from either side
 	FWhere FindWhere(const FPjcInspectorContext& Context, const int32 Holder, const int32 Target, const FPjcModelLink& Link);
 
+	// A path in one line: a long one is cut before its last part, so the property always shows. Note: a word after it
+	TSharedRef<SWidget> MakePath(const FString& Path, const FString& Property, const FString& Note);
+
 	// Cell of the column Where: the first place and how many more, the text, or a link that reads it
 	TSharedRef<SWidget> MakeWhere(const FWhere& Where, const FString& HolderName, TFunction<void()> OnShow);
 

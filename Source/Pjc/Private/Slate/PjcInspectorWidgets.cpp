@@ -9,6 +9,8 @@
 #include "PjcSubsystem.h"
 // Engine Headers
 #include "ContentBrowserModule.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IContentBrowserSingleton.h"
@@ -252,6 +254,36 @@ namespace PjcInspectorUi
 		return Out;
 	}
 
+	TSharedRef<SWidget> MakePath(const FString& Path, const FString& Property, const FString& Note) {
+		const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+		// clang-format off
+		if (!Path.IsEmpty()) {
+			// as wide as its text, and the first part that gets smaller
+			const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+			const float Width = static_cast<float>(Measure->Measure(Path, GetTextFont()).X) + 2.0f;
+			Row->AddSlot().FillWidth(1.0f).MaxWidth(Width).VAlign(VAlign_Center)
+			[
+				SNew(SPjcFitText).Text(Path).Font(GetTextFont()).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			];
+			Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT(" \u203A "))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			];
+		}
+		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			MakeText(Property, "Strong")
+		];
+		if (!Note.IsEmpty()) {
+			Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 0.0f, 0.0f})
+			[
+				MakeText(Note, "Muted")
+			];
+		}
+		// clang-format on
+		return Row;
+	}
+
 	TSharedRef<SWidget> MakeWhere(const FWhere& Where, const FString& HolderName, TFunction<void()> OnShow) {
 		if (Where.bUnread) {
 			const TSharedRef<SWidget> Link
@@ -272,33 +304,9 @@ namespace PjcInspectorUi
 			Full.Add(FString::Printf(TEXT("and %d more"), NumFull - MaxLines));
 		}
 		const FPjcPlace& First = Where.Places[0];
-		const TSharedRef<SHorizontalBox> Row
-			= SNew(SHorizontalBox).ToolTip(PjcWidgets::MakeToolTip(FText::FromString(FString::Join(Full, TEXT("\n")))));
-		// clang-format off
-		if (!First.Object.IsEmpty()) {
-			Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(SBox).MaxDesiredWidth(240.0f)
-				[
-					SNew(SPjcFitText).Text(First.Object).Font(GetTextFont()).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-				]
-			];
-			Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-			[
-				SNew(STextBlock).Text(FText::FromString(TEXT(" \u203A "))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-			];
-		}
-		Row->AddSlot().AutoWidth().VAlign(VAlign_Center)
-		[
-			SNew(STextBlock).Text(FText::FromString(First.Property)).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Strong"))
-		];
-		if (Where.Places.Num() > 1) {
-			Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 0.0f, 0.0f})
-			[
-				MakeText(FString::Printf(TEXT("+%d"), Where.Places.Num() - 1), "Muted")
-			];
-		}
-		// clang-format on
+		const FString Note = Where.Places.Num() > 1 ? FString::Printf(TEXT("+%d"), Where.Places.Num() - 1) : FString {};
+		const TSharedRef<SWidget> Row = MakePath(First.Object, First.Property, Note);
+		Row->SetToolTip(PjcWidgets::MakeToolTip(FText::FromString(FString::Join(Full, TEXT("\n")))));
 		return Row;
 	}
 

@@ -238,35 +238,22 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeWhat() {
 		Classes.Emplace(ClassName, Class.Value);
 	}
 
-	const TSharedRef<SHorizontalBox> Tabs = SNew(SHorizontalBox);
+	TArray<TSharedRef<SWidget>> Tabs;
 	const TCHAR* Names[] = {TEXT("Assets"), TEXT("Folders"), TEXT("Classes")};
 	const int32 Counts[] = {Plan.Assets.Num(), Plan.Folders.Num(), Plan.Classes.Num()};
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Names); ++Index) {
-		const FString Label = FString::Printf(TEXT("%s \u00B7 %s"), Names[Index], *PjcFormat::Count(Counts[Index]));
-		// clang-format off
-		Tabs->AddSlot().AutoWidth().Padding(FMargin {0.0f, 0.0f, 16.0f, 0.0f})
-		[
-			SNew(SButton)
-			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
-			.ContentPadding(FMargin {0.0f, 2.0f})
-			.Cursor(EMouseCursor::Hand)
-			.OnClicked_Lambda([this, Index]() {
-				Tab = Index;
-				return FReply::Handled();
-			})
-			[
-				SNew(STextBlock).Text(FText::FromString(Label)).Font(FPjcStyles::GetFont("Bold", 9)).ColorAndOpacity_Lambda([this, Index]() {
-					return Tab == Index ? FSlateColor {PjcWidgets::GetColor("ProjectCleaner.Color.Link")} : FSlateColor::UseSubduedForeground();
-				})
-			]
-		];
-		// clang-format on
+		const auto IsOn = TAttribute<bool>::FGetter::CreateLambda([this, Index]() {
+			return Tab == Index;
+		});
+		Tabs.Add(PjcWidgets::MakeTab(Names[Index], Counts[Index], TAttribute<bool>::Create(IsOn), [this, Index]() {
+			Tab = Index;
+		}));
 	}
 	// clang-format off
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 0.0f, 0.0f, 6.0f})
 		[
-			Tabs
+			PjcWidgets::MakeTabStrip(Tabs)
 		]
 		+ SVerticalBox::Slot().FillHeight(1.0f)
 		[

@@ -100,6 +100,12 @@ namespace PjcWidgets
 	// two as label and value lines on the right. A value of 0 or a dash is grey
 	TSharedRef<SWidget> MakeStats(const TArray<FStat>& Stats, const float LinesFill = 1.1f);
 
+	// A tab above a list: the label, the count in a pill, a line below the open one
+	TSharedRef<SWidget>
+	MakeTab(const FString& Label, const int32 Num, const TAttribute<bool>& bOn, TFunction<void()> OnClick, const FString& ToolTip = FString {});
+	// A row of tabs with the line that divides it from the list
+	TSharedRef<SWidget> MakeTabStrip(const TArray<TSharedRef<SWidget>>& Tabs, const float PadLeft = 0.0f);
+
 	// Mark of a step in a list of steps: a check when done, a spinner while it runs, a dot while it waits
 	TSharedRef<SWidget> MakeStepMark(TFunction<bool()> IsDone, TFunction<bool()> IsRunning);
 

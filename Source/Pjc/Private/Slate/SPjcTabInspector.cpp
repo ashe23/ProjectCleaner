@@ -447,72 +447,15 @@ TSharedRef<SWidget> SPjcTabInspector::MakeHead() {
 }
 
 TSharedRef<SWidget> SPjcTabInspector::MakeTabs() {
-	const FSlateBrush* White = FCoreStyle::Get().GetBrush("WhiteBrush");
-	const TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
+	TArray<TSharedRef<SWidget>> Tabs;
 	for (const FView& Each : GetViews()) {
 		const EPjcInspectorView Target = Each.View;
-		const bool bOn = Target == View;
-		const FLinearColor TextColor = PjcWidgets::GetColor(bOn ? "ProjectCleaner.Color.Strong" : "ProjectCleaner.Color.Muted");
-		// clang-format off
-		Row->AddSlot().AutoWidth().Padding(FMargin {0.0f, 0.0f, 20.0f, 0.0f})
-		[
-			SNew(SButton)
-			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
-			.ContentPadding(FMargin {0.0f})
-			.Cursor(EMouseCursor::Hand)
-			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(Each.ToolTip)))
-			.OnClicked_Lambda([this, Target]() {
-				ShowView(Target);
-				return FReply::Handled();
-			})
-			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {0.0f, 4.0f, 0.0f, 6.0f})
-				[
-					SNew(SHorizontalBox)
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {0.0f, 0.0f, 8.0f, 0.0f})
-					[
-						SNew(STextBlock).Text(FText::FromString(Each.Label)).Font(FPjcStyles::GetFont("Regular", 10)).ColorAndOpacity(TextColor)
-					]
-					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
-					[
-						SNew(SBorder)
-						.BorderImage(FPjcStyles::Get().GetBrush("ProjectCleaner.Pill"))
-						.BorderBackgroundColor(PjcWidgets::GetColor(bOn ? "ProjectCleaner.Color.Marked" : "ProjectCleaner.Color.Hover"))
-						.Padding(FMargin {8.0f, 1.0f})
-						[
-							SNew(STextBlock)
-							.Text(FText::FromString(PjcFormat::Count(Each.Num)))
-							.Font(PjcWidgets::GetFontMono(8))
-							.ColorAndOpacity(PjcWidgets::GetColor(bOn ? "ProjectCleaner.Color.Link" : "ProjectCleaner.Color.Muted"))
-						]
-					]
-				]
-				+ SVerticalBox::Slot().AutoHeight()
-				[
-					SNew(SBox).HeightOverride(2.0f)
-					[
-						SNew(SImage).Image(White).ColorAndOpacity(bOn ? PjcWidgets::GetColor("ProjectCleaner.Color.Accent") : FLinearColor::Transparent)
-					]
-				]
-			]
-		];
-		// clang-format on
+		const auto OnClick = [this, Target]() {
+			ShowView(Target);
+		};
+		Tabs.Add(PjcWidgets::MakeTab(Each.Label, Each.Num, Target == View, OnClick, Each.ToolTip));
 	}
-	// clang-format off
-	return SNew(SVerticalBox)
-		+ SVerticalBox::Slot().AutoHeight().Padding(FMargin {14.0f, 0.0f})
-		[
-			Row
-		]
-		+ SVerticalBox::Slot().AutoHeight()
-		[
-			SNew(SBox).HeightOverride(1.0f)
-			[
-				SNew(SImage).Image(White).ColorAndOpacity(PjcWidgets::GetColor("ProjectCleaner.Color.Line"))
-			]
-		];
-	// clang-format on
+	return PjcWidgets::MakeTabStrip(Tabs, 14.0f);
 }
 
 TSharedRef<SWidget> SPjcTabInspector::MakeContent() {

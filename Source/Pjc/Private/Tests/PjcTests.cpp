@@ -1381,6 +1381,39 @@ bool FPjcTestCookAll::RunTest(const FString& Parameters) {
 	return true;
 }
 
+// Counts the log lines with a text, until it stops
+class FPjcTestLogCount final : public FOutputDevice
+{
+  public:
+
+	explicit FPjcTestLogCount(const FString& InText) : Text(InText) {
+		GLog->AddOutputDevice(this);
+	}
+
+	virtual ~FPjcTestLogCount() override {
+		Stop();
+	}
+
+	virtual void Serialize(const TCHAR* Line, ELogVerbosity::Type Verbosity, const FName& Category) override {
+		Num += FCString::Stristr(Line, *Text) ? 1 : 0;
+	}
+
+	int32 Stop() {
+		if (bOpen) {
+			GLog->Flush();
+			GLog->RemoveOutputDevice(this);
+			bOpen = false;
+		}
+		return Num;
+	}
+
+  private:
+
+	FString Text;
+	int32 Num = 0;
+	bool bOpen = true;
+};
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestUnusedDelete, "ProjectCleaner.Unused.Delete", PJC_TEST_FLAGS)
 
 bool FPjcTestUnusedDelete::RunTest(const FString& Parameters) {
@@ -1532,7 +1565,9 @@ bool FPjcTestUnusedDelete::RunTest(const FString& Parameters) {
 	if (TestTrue(TEXT("blueprints loaded"), Dependent && Dependency)) {
 		Dependency->CachedDependents.Add(Dependent);
 		const FAssetData WeakAsset = PjcShim::GetAssetByObjectPath(Fixture.ObjectPath(TEXT("BP_Labeled")));
+		FPjcTestLogCount Refused {TEXT("Could not delete")};
 		UPjcSubsystem::DeleteAssets({WeakAsset}, false, false);
+		TestEqual(TEXT("the engine is not asked for an asset it refuses"), Refused.Stop(), 0);
 		TestFalse(TEXT("blueprint only a weak cache lists is deleted"), FPackageName::DoesPackageExist(WeakHeld.ToString()));
 		TestFalse(TEXT("not listed as kept"), UPjcSubsystem::GetLastCleanupKept().Contains(WeakHeld));
 	}
@@ -2109,6 +2144,11 @@ bool FPjcTestInspectorPlaces::RunTest(const FString& Parameters) {
 	if (TestEqual(TEXT("places of the target, alike ones are one"), Places.Num(), 3)) {
 		TestEqual(TEXT("slots are in one group"), Places[0].GetGroup(), Places[1].GetGroup());
 		TestEqual(TEXT("both full paths stay"), Places[2].Full.Num(), 2);
+		FString Path;
+		FString Property;
+		Places[2].GetFullParts(Path, Property);
+		TestEqual(TEXT("a row shows the full path"), Path, FString {TEXT("Class defaults \u203A Key_1")});
+		TestEqual(TEXT("and its property"), Property, FString {TEXT("Value")});
 	}
 	return true;
 }
