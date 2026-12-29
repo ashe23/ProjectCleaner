@@ -640,4 +640,20 @@ namespace PjcWidgets
 		const FText Tip = FText::FromString(ToolTip);
 		Menu.AddMenuEntry(FText::FromString(Label), Tip, FSlateIcon {}, Action, NAME_None, EUserInterfaceActionType::ToggleButton);
 	}
+
+	TSharedRef<SWidget> MakeMenu(FMultiBoxBuilder& Menu) {
+		const TSharedRef<SWidget> Widget = Menu.MakeWidget();
+		TArray<TSharedRef<SWidget>> Stack {Widget};
+		while (Stack.Num() > 0) {
+			const TSharedRef<SWidget> Each = PjcShim::PopArray(Stack);
+			const FString Type = Each->GetType().ToString();
+			// text boxes keep their own cursor
+			if (Type.Contains(TEXT("SearchBox")) || Type.Contains(TEXT("EditableText"))) continue;
+			if (Type.EndsWith(TEXT("Button")) || Type == TEXT("SCheckBox")) Each->SetCursor(EMouseCursor::Hand);
+
+			FChildren* Children = Each->GetChildren();
+			for (int32 Index = 0; Children && Index < Children->Num(); ++Index) Stack.Add(Children->GetChildAt(Index));
+		}
+		return Widget;
+	}
 }	// namespace PjcWidgets

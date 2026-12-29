@@ -735,7 +735,7 @@ TSharedRef<SWidget> SPjcInspectorList::MakeRowMenu(const FItemPtr& Item) {
 		PjcInspectorUi::AddMenuEntry(Menu, TEXT("Copy full path"), FString {}, FString {}, [Place]() {
 			PjcInspectorUi::Copy(FString::Join(Place.Full, TEXT("\n")), TEXT("the full path"));
 		});
-		return Menu.MakeWidget();
+		return PjcWidgets::MakeMenu(Menu);
 	}
 
 	TArray<FAssetData> Assets;
@@ -800,7 +800,7 @@ TSharedRef<SWidget> SPjcInspectorList::MakeRowMenu(const FItemPtr& Item) {
 			}
 		);
 	}
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 void SPjcInspectorList::ShowKeepers(const FItemPtr& Group) const {

@@ -45,7 +45,7 @@ namespace
 		return SNew(SButton)
 			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
 			.ContentPadding(FMargin {4.0f})
-			.Cursor_Lambda([CanGo]() -> TOptional<EMouseCursor::Type> { return CanGo() ? EMouseCursor::Hand : EMouseCursor::Default; })
+			.Cursor(EMouseCursor::Hand)
 			.IsEnabled_Lambda([CanGo]() { return CanGo(); })
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
 			.OnClicked_Lambda([OnGo]() {
@@ -534,7 +534,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeContent() {
 
 TSharedRef<SWidget> SPjcTabInspector::MakeMenu(const int32 Node, const TFunction<void(FMenuBuilder& Menu)>& AddWhere) {
 	FMenuBuilder Menu = PjcInspectorUi::MakeMenuBuilder();
-	if (!Context->Model.Packages.IsValidIndex(Node)) return Menu.MakeWidget();
+	if (!Context->Model.Packages.IsValidIndex(Node)) return PjcWidgets::MakeMenu(Menu);
 
 	const FName Package = Context->Model.Packages[Node];
 	const FAssetData Asset = Context->Model.Assets[Node];
@@ -593,7 +593,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeMenu(const int32 Node, const TFunction
 			PjcInspectorUi::AddMenuEntry(Menu, GetDeleteLabel(Package), TEXT("Delete"), Tip, Delete, true, "Red");
 		}
 	}
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 // where references are set

@@ -1,6 +1,7 @@
 // Copyright Ashot Barkhudaryan. All Rights Reserved.
 
 #include "Slate/SPjcTabMain.h"
+#include "Slate/PjcWidgets.h"
 #include "Slate/PjcTabs.h"
 #include "Slate/SPjcTabUnused.h"
 #include "Slate/SPjcTabIssues.h"
@@ -99,7 +100,7 @@ void SPjcTabMain::Construct(
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight()
 				[
-					MenuBarBuilder.MakeWidget()
+					PjcWidgets::MakeMenu(MenuBarBuilder)
 				]
 				+ SVerticalBox::Slot().FillHeight(1.0f)
 				[
@@ -163,7 +164,7 @@ FText SPjcTabMain::GetWidgetWarningText() const {
 	}
 
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) {
-		return FText::FromString(TEXT("Wait until Asset Registry has discovered all assets."));
+		return FText::FromString(TEXT("Assets are still loading. Please wait."));
 	}
 
 	return FText::FromString(TEXT(""));

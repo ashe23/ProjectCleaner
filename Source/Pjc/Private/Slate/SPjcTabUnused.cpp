@@ -131,6 +131,7 @@ namespace
 #endif
 			// no gap between rows: the folder guides run through (the name column keeps the row height)
 			SMultiColumnTableRow::Construct(RowArgs.Padding(FMargin {0.0f}), InTable);
+			SetCursor(EMouseCursor::Hand);
 		}
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override {
@@ -322,6 +323,7 @@ namespace
 			Label = InArgs._Label;
 			OnMoved = InArgs._OnMoved;
 			OnClicked = InArgs._OnClicked;
+			SetCursor(EMouseCursor::Hand);
 			// clang-format off
 			ChildSlot
 			.HAlign(InArgs._HAlign)
@@ -399,6 +401,7 @@ namespace
 			RowArgs.Style(&PjcShim::GetRowStyle427());
 #endif
 			SMultiColumnTableRow::Construct(RowArgs.Padding(FMargin {0.0f, 1.0f}), InTable);
+			SetCursor(EMouseCursor::Hand);
 		}
 
 		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& Column) override {
@@ -410,6 +413,7 @@ namespace
 				return SNew(SBox).HAlign(HAlign_Center).VAlign(VAlign_Center)
 					[
 						SNew(SCheckBox)
+						.Cursor(EMouseCursor::Hand)
 						.Style(&PjcShim::GetCheckBoxStyle())
 						.IsChecked_Lambda([this]() { return IsSelected() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
 						.OnCheckStateChanged_Lambda([this](ECheckBoxState) {
@@ -781,6 +785,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeSetSwitch() {
 		Switch->AddSlot().AutoWidth().Padding(FMargin {0.0f, 0.0f, 2.0f, 0.0f})
 		[
 			SNew(SButton)
+			.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 			.ForegroundColor(FSlateColor::UseForeground())
 #endif
@@ -995,6 +1000,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 						+ SHorizontalBox::Slot().AutoWidth()
 						[
 							SNew(SCheckBox)
+							.Cursor(EMouseCursor::Hand)
 							.Style(&PjcShim::GetToggleStyle())
 							.ToolTip(PjcWidgets::MakeToolTip(TEXT("Tree"), TEXT("Folders with list totals")))
 							.IsChecked_Lambda([this]() { return bMapView ? ECheckBoxState::Unchecked : ECheckBoxState::Checked; })
@@ -1006,6 +1012,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 						+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {2.0f, 0.0f, 0.0f, 0.0f})
 						[
 							SNew(SCheckBox)
+							.Cursor(EMouseCursor::Hand)
 							.Style(&PjcShim::GetToggleStyle())
 							.ToolTip(PjcWidgets::MakeToolTip(TEXT("Size map"), TEXT("Box size shows the size of listed assets. Click a folder to open it")))
 							.IsChecked_Lambda([this]() { return bMapView ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
@@ -1026,6 +1033,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(FMargin {6.0f, 0.0f, 0.0f, 0.0f})
 					[
 						SNew(SComboButton)
+						.Cursor(EMouseCursor::Hand)
 						.ComboButtonStyle(&PjcShim::GetComboButtonStyle())
 #if ENGINE_MAJOR_VERSION < 5
 						.ForegroundColor(FSlateColor::UseForeground())
@@ -1061,6 +1069,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeFolderPane() {
 				SNew(SBox).Visibility_Lambda([this]() { return bMapView ? EVisibility::Visible : EVisibility::Collapsed; })
 				[
 					SAssignNew(SizeMap, SPjcSizeMap)
+					.Cursor(EMouseCursor::Hand)
 					.OnFolderClicked_Lambda([this](const FString& Path) { SelectFolder(Path); })
 					.OnAssetClicked(this, &SPjcTabUnused::OnMapAssetClicked)
 				]
@@ -1246,7 +1255,7 @@ TSharedPtr<SWidget> SPjcTabUnused::OnFolderContextMenu() {
 	PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::Explorer, TEXT("Show in Explorer"), TEXT("Opens the folder in the file explorer"), [Folder]() {
 		UPjcSubsystem::OpenPathInFileExplorer(UPjcSubsystem::PathConvertToAbsolute(Folder->Path));
 	});
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 TSharedRef<SWidget> SPjcTabUnused::MakeViewMenu() {
@@ -1301,7 +1310,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeViewMenu() {
 			}
 		})}
 	);
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 TSharedRef<SWidget> SPjcTabUnused::MakeAssetPane() {
@@ -1748,6 +1757,7 @@ void SPjcTabUnused::RebuildHeader() {
 		.HAlignCell(HAlign_Center)
 		[
 			SNew(SCheckBox)
+			.Cursor(EMouseCursor::Hand)
 			.Style(&PjcShim::GetCheckBoxStyle())
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Select all, or none"))))
 			.IsChecked_Lambda([this]() {
@@ -1797,7 +1807,7 @@ void SPjcTabUnused::RebuildHeader() {
 				[
 					SNew(SBox).HAlign(Each.bRight ? HAlign_Right : HAlign_Left)
 					[
-						SNew(STextBlock).Text(FText::FromString(Each.Label))
+						SNew(STextBlock).Text(FText::FromString(Each.Label)).Cursor(EMouseCursor::Hand)
 					]
 				];
 			// clang-format on
@@ -1962,7 +1972,7 @@ TSharedPtr<SWidget> SPjcTabUnused::OnAssetContextMenu() {
 	PjcWidgets::AddMenuEntry(Menu, EPjcMenuIcon::Browse, TEXT("Browse"), TEXT("Shows the selection in the Content Browser"), [this]() {
 		BrowseSelected();
 	});
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 FReply SPjcTabUnused::OnAssetKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) {
@@ -2071,6 +2081,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
 						SNew(SCheckBox)
+						.Cursor(EMouseCursor::Hand)
 						.Style(&PjcShim::GetToggleStyle())
 						.ToolTip(PjcWidgets::MakeToolTip(TEXT("List"), TEXT("One row per asset, with columns")))
 						.IsChecked_Lambda([this]() { return bGridView ? ECheckBoxState::Unchecked : ECheckBoxState::Checked; })
@@ -2082,6 +2093,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 					+ SHorizontalBox::Slot().AutoWidth().Padding(FMargin {2.0f, 0.0f, 0.0f, 0.0f})
 					[
 						SNew(SCheckBox)
+						.Cursor(EMouseCursor::Hand)
 						.Style(&PjcShim::GetToggleStyle())
 						.ToolTip(PjcWidgets::MakeToolTip(TEXT("Grid"), TEXT("Tiles with class icons. Set their size and order in View")))
 						.IsChecked_Lambda([this]() { return bGridView ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
@@ -2094,6 +2106,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 				+ SWrapBox::Slot().VAlign(VAlign_Center)
 				[
 					SNew(SCheckBox)
+					.Cursor(EMouseCursor::Hand)
 					.Style(&PjcShim::GetToggleStyle())
 					.ToolTip(PjcWidgets::MakeToolTip(TEXT("Filters"), TEXT("Shows the filters next to the list")))
 					.Visibility_Lambda([this]() { return bNarrow ? EVisibility::Visible : EVisibility::Collapsed; })
@@ -2126,6 +2139,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 				+ SWrapBox::Slot().VAlign(VAlign_Center)
 				[
 					SNew(SButton)
+					.Cursor(EMouseCursor::Hand)
 					.ButtonStyle(&FPjcStyles::Get().GetWidgetStyle<FButtonStyle>("ProjectCleaner.Button.DangerQuiet"))
 #if ENGINE_MAJOR_VERSION < 5
 					.ForegroundColor(FSlateColor::UseForeground())
@@ -2151,6 +2165,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 					.OnGetMenuContent(this, &SPjcTabUnused::MakeExcludeMenu)
 					[
 						SNew(SButton)
+						.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 						.ButtonStyle(&PjcShim::GetButtonStyle427(false))
 						.ForegroundColor(FSlateColor::UseForeground())
@@ -2181,6 +2196,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 				+ SWrapBox::Slot().VAlign(VAlign_Center)
 				[
 					SNew(SButton)
+					.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 					.ButtonStyle(&PjcShim::GetButtonStyle427(false))
 					.ForegroundColor(FSlateColor::UseForeground())
@@ -2201,6 +2217,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 				+ SWrapBox::Slot().VAlign(VAlign_Center)
 				[
 					SNew(SButton)
+					.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 					.ButtonStyle(&PjcShim::GetButtonStyle427(false))
 					.ForegroundColor(FSlateColor::UseForeground())
@@ -2219,6 +2236,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 				+ SWrapBox::Slot().VAlign(VAlign_Center)
 				[
 					SNew(SButton)
+					.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 					.ButtonStyle(&PjcShim::GetButtonStyle427(false))
 					.ForegroundColor(FSlateColor::UseForeground())
@@ -2237,6 +2255,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 				+ SWrapBox::Slot().VAlign(VAlign_Center)
 				[
 					SNew(SButton)
+					.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 					.ButtonStyle(&PjcShim::GetButtonStyle427(false))
 					.ForegroundColor(FSlateColor::UseForeground())
@@ -2277,6 +2296,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeToolbar() {
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Top).Padding(FMargin {6.0f, 0.0f, 0.0f, 0.0f})
 			[
 				SNew(SComboButton)
+				.Cursor(EMouseCursor::Hand)
 				.ComboButtonStyle(&PjcShim::GetComboButtonStyle())
 #if ENGINE_MAJOR_VERSION < 5
 				.ForegroundColor(FSlateColor::UseForeground())
@@ -2300,7 +2320,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeListViewMenu() {
 			SaveViewState();
 			RebuildHeader();
 		});
-		return Menu.MakeWidget();
+		return PjcWidgets::MakeMenu(Menu);
 	}
 
 	// the grid: the size of the tiles, then their order (the list's sort)
@@ -2358,7 +2378,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeListViewMenu() {
 		const FText Tip = FText::FromString(TEXT("Click again to reverse the order"));
 		Menu.AddMenuEntry(Label, Tip, FSlateIcon {}, Action, NAME_None, EUserInterfaceActionType::RadioButton);
 	}
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 TSharedPtr<SListView<SPjcTabUnused::FAssetRowPtr>> SPjcTabUnused::GetView() const {
@@ -2438,6 +2458,7 @@ TSharedRef<ITableRow> SPjcTabUnused::OnGenerateAssetTile(FAssetRowPtr Row, const
 	// clang-format off
 	const TSharedRef<STableRow<FAssetRowPtr>> TileRow = SNew(STableRow<FAssetRowPtr>, Table)
 		.Style(&FPjcStyles::Get().GetWidgetStyle<FTableRowStyle>("ProjectCleaner.TileRow"))
+		.Cursor(EMouseCursor::Hand)
 		.Padding(FMargin {0.0f, 0.0f, PjcUnusedTileGap, PjcUnusedTileGap})
 		.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(Tip)));
 	// clang-format on
@@ -2542,7 +2563,7 @@ TSharedRef<ITableRow> SPjcTabUnused::OnGenerateAssetTile(FAssetRowPtr Row, const
 TSharedRef<SWidget> SPjcTabUnused::MakeExcludeMenu() {
 	FMenuBuilder Menu {true, nullptr};
 	AddExcludeEntries(Menu);
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 void SPjcTabUnused::AddExcludeEntries(FMenuBuilder& Menu) {
@@ -2719,6 +2740,7 @@ TSharedRef<SWidget> SPjcTabUnused::MakeMapBar() {
 	const auto AreaToggle = [this](const FString& Label, const bool bAll, const FString& ToolTip) {
 		// clang-format off
 		return SNew(SCheckBox)
+			.Cursor(EMouseCursor::Hand)
 			.Style(&PjcShim::GetToggleStyle())
 			.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(ToolTip)))
 			.IsChecked_Lambda([this, bAll]() { return bMapAll == bAll ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })

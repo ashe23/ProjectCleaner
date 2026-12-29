@@ -1440,7 +1440,7 @@ void UPjcSubsystem::ComputeAssetsUsed(
 	};
 
 	FScopedSlowTask SlowTask {
-	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching used assets...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching used assets\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
 
@@ -2061,7 +2061,7 @@ void UPjcSubsystem::GetAssetsUnused(TArray<FAssetData>& Assets, const bool bShow
 	Assets.Reset(AssetsAll.Num());
 
 	FScopedSlowTask SlowTask {
-	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching unused assets...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching unused assets\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
 
@@ -2128,7 +2128,7 @@ void UPjcSubsystem::SearchSourceAndConfig(
 
 	FScopedSlowTask SlowTask {
 	  static_cast<float>(ScanFiles.Num()),
-	  FText::FromString(TEXT("Searching indirectly used assets...")),
+	  FText::FromString(TEXT("Searching indirectly used assets\u2026")),
 	  bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
@@ -2298,7 +2298,7 @@ void UPjcSubsystem::GetAssetsCircular(TArray<FAssetData>& Assets, const bool bSh
 
 	FScopedSlowTask SlowTask {
 	  static_cast<float>(AssetsAll.Num()),
-	  FText::FromString(TEXT("Searching circular assets...")),
+	  FText::FromString(TEXT("Searching circular assets\u2026")),
 	  bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
@@ -2326,7 +2326,7 @@ void UPjcSubsystem::GetAssetsEditor(TArray<FAssetData>& Assets, const bool bShow
 	Assets.Reset(AssetsAll.Num());
 
 	FScopedSlowTask SlowTask {
-	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching editor assets...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+	  static_cast<float>(AssetsAll.Num()), FText::FromString(TEXT("Searching editor assets\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
 
@@ -2350,7 +2350,7 @@ void UPjcSubsystem::GetAssetsExcluded(TArray<FAssetData>& Assets, const bool bSh
 	const UPjcAssetExcludeSettings* AssetExcludeSettings = GetDefault<UPjcAssetExcludeSettings>();
 	if (!AssetExcludeSettings) return;
 
-	FScopedSlowTask SlowTask {4.0f, FText::FromString(TEXT("Searching excluded assets...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()};
+	FScopedSlowTask SlowTask {4.0f, FText::FromString(TEXT("Searching excluded assets\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()};
 	SlowTask.MakeDialog(false, false);
 	SlowTask.EnterProgressFrame(1.0f);
 
@@ -2478,7 +2478,7 @@ void UPjcSubsystem::GetAssetsEngineReferenced(TArray<FAssetData>& Assets, const 
 
 	FScopedSlowTask SlowTask {
 	  static_cast<float>(AssetsAll.Num()),
-	  FText::FromString(TEXT("Searching assets with external referencers...")),
+	  FText::FromString(TEXT("Searching assets with external referencers\u2026")),
 	  bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	};
 	SlowTask.MakeDialog(false, false);
@@ -2885,7 +2885,7 @@ void UPjcSubsystem::GetFilesExternalFiltered(TArray<FString>& Files, const bool 
 	FPjcScanCacheScope ScanCacheScope;
 	FScopedSlowTask SlowTask(
 		static_cast<float>(FilesExternalAll.Num()),
-		FText::FromString(TEXT("Searching for external files...")),
+		FText::FromString(TEXT("Searching for external files\u2026")),
 		bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	);
 	SlowTask.MakeDialog(false, false);
@@ -2910,7 +2910,7 @@ void UPjcSubsystem::GetFilesExternalExcluded(TArray<FString>& Files, const bool 
 	FPjcScanCacheScope ScanCacheScope;
 	FScopedSlowTask SlowTask(
 		static_cast<float>(FilesExternalAll.Num()),
-		FText::FromString(TEXT("Searching for external files...")),
+		FText::FromString(TEXT("Searching for external files\u2026")),
 		bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	);
 	SlowTask.MakeDialog(false, false);
@@ -2966,7 +2966,7 @@ void UPjcSubsystem::FindFilesCorrupted(TArray<FString>& Files, TMap<FString, FSt
 
 	FScopedSlowTask SlowTask(
 		static_cast<float>(FileAssets.Num()),
-		FText::FromString(TEXT("Searching for corrupted asset files...")),
+		FText::FromString(TEXT("Searching for corrupted asset files\u2026")),
 		bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	);
 	SlowTask.MakeDialog(false, false);
@@ -3070,7 +3070,7 @@ bool UPjcSubsystem::PrepareDelete() {
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while asset editors are open."));
 		// clang-format off
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Close all asset editors and try again. ")
-			TEXT("See the Output Log for details."));
+			TEXT("See Output Log for details."));
 		// clang-format on
 		return false;
 	}
@@ -3079,7 +3079,7 @@ bool UPjcSubsystem::PrepareDelete() {
 	// only get dirty when loading updates them (e.g. Niagara systems after redirector fixup) and nobody can answer a prompt
 	if (!IsRunningCommandlet() && !SaveUnsavedAssets()) {
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while the project has unsaved assets."));
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Save them and try again. See the Output Log for details"));
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Save them and try again. See Output Log for details"));
 		return false;
 	}
 
@@ -3193,7 +3193,7 @@ bool UPjcSubsystem::DeleteAssets(
 	ShaderCompilationDisable();
 
 	FScopedSlowTask SlowTask(
-		AssetsUnused.Num(), FText::FromString(TEXT("Deleting unused assets...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+		AssetsUnused.Num(), FText::FromString(TEXT("Deleting unused assets\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	);
 	SlowTask.MakeDialog(false, false);
 
@@ -3321,7 +3321,7 @@ bool UPjcSubsystem::DeleteAssets(
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors && !bLoadCanceled) {
-		UE_LOG(LogProjectCleaner, Error, TEXT("Some assets could not be deleted. See the Output Log."));
+		UE_LOG(LogProjectCleaner, Error, TEXT("Some assets could not be deleted. See Output Log."));
 	}
 
 	if (bShowEditorNotification && GEditor) {
@@ -3481,7 +3481,7 @@ bool UPjcSubsystem::DeleteFoldersEmpty(const bool bShowSlowTask, const bool bSho
 		return true;
 	}
 
-	FScopedSlowTask SlowTaskMain(1.0f, FText::FromString(TEXT("Deleting empty folders...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet());
+	FScopedSlowTask SlowTaskMain(1.0f, FText::FromString(TEXT("Deleting empty folders\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet());
 	SlowTaskMain.MakeDialog(false, false);
 	SlowTaskMain.EnterProgressFrame(1.0f);
 
@@ -3513,7 +3513,7 @@ bool UPjcSubsystem::DeleteFoldersEmpty(const bool bShowSlowTask, const bool bSho
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
-		UE_LOG(LogProjectCleaner, Error, TEXT("Some folders could not be deleted. See the Output Log"));
+		UE_LOG(LogProjectCleaner, Error, TEXT("Some folders could not be deleted. See Output Log"));
 	}
 
 	if (bShowEditorNotification && GEditor) {
@@ -3538,7 +3538,7 @@ bool UPjcSubsystem::DeleteFilesExternal(const bool bShowSlowTask, const bool bSh
 	}
 
 	FScopedSlowTask SlowTask(
-		FilesExternalFiltered.Num(), FText::FromString(TEXT("Deleting external files...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+		FilesExternalFiltered.Num(), FText::FromString(TEXT("Deleting external files\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	);
 	SlowTask.MakeDialog(false, false);
 
@@ -3559,7 +3559,7 @@ bool UPjcSubsystem::DeleteFilesExternal(const bool bShowSlowTask, const bool bSh
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
-		UE_LOG(LogProjectCleaner, Error, TEXT("Some files could not be deleted. See the Output Log"));
+		UE_LOG(LogProjectCleaner, Error, TEXT("Some files could not be deleted. See Output Log"));
 	}
 
 	if (bShowEditorNotification && GEditor) {
@@ -3589,7 +3589,7 @@ bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bS
 	}
 
 	FScopedSlowTask SlowTask(
-		FilesCorrupted.Num(), FText::FromString(TEXT("Deleting corrupted asset files...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
+		FilesCorrupted.Num(), FText::FromString(TEXT("Deleting corrupted asset files\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()
 	);
 	SlowTask.MakeDialog(false, false);
 
@@ -3610,7 +3610,7 @@ bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bS
 	UE_LOG(LogProjectCleaner, Display, TEXT("%s"), *Msg);
 
 	if (bErrors) {
-		UE_LOG(LogProjectCleaner, Error, TEXT("Some files could not be deleted. See the Output Log"));
+		UE_LOG(LogProjectCleaner, Error, TEXT("Some files could not be deleted. See Output Log"));
 	}
 
 	if (bShowEditorNotification && GEditor) {
@@ -4091,7 +4091,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 		});
 	}
 
-	FScopedSlowTask SlowTask {3.0f, FText::FromString(TEXT("Fixing redirectors...")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()};
+	FScopedSlowTask SlowTask {3.0f, FText::FromString(TEXT("Fixing redirectors\u2026")), bShowSlowTask && GIsEditor && !IsRunningCommandlet()};
 	SlowTask.MakeDialog(false, false);
 	SlowTask.EnterProgressFrame(1.0f, FText::FromString(TEXT("Loading redirectors")));
 

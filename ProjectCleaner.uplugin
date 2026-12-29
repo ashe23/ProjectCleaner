@@ -3,7 +3,7 @@
     "Version": 4,
     "VersionName": "3.1.0",
     "FriendlyName": "Project Cleaner",
-    "Description": "Unreal engine plugin for managing all unused assets and empty folders in project.",
+    "Description": "Finds and deletes unused assets and empty folders, and shows why an asset is used.",
     "Category": "ProjectManagementTools",
     "CreatedBy": "Ashot Barkhudaryan",
     "CreatedByURL": "https://github.com/ashe23",

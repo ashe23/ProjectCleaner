@@ -170,6 +170,7 @@ namespace
 			RowArgs.Style(&PjcShim::GetRowStyle427());
 #endif
 			SMultiColumnTableRow::Construct(RowArgs.Padding(FMargin {0.0f, 2.0f}), InTable);
+			SetCursor(EMouseCursor::Hand);
 			// the tooltip in the arguments is applied only by SNew, not by a direct Construct of the base row
 			if (!Row->ToolTip.IsEmpty()) {
 				// first line: the path, as the title; the lines below it: the explanation
@@ -838,6 +839,9 @@ void SPjcTabIssues::RebuildList() {
 		if (Column.bRight) {
 			Arguments.HAlignHeader(HAlign_Right);
 		}
+		// a click sorts
+		const TSharedRef<SWidget> Label = SNew(STextBlock).Text(FText::FromString(Column.Label)).Cursor(EMouseCursor::Hand);
+		Arguments.HeaderContent()[Label];
 		if (Column.Width > 0.0f) {
 			Arguments.FixedWidth(Column.Width);
 		}
@@ -1427,7 +1431,7 @@ void SPjcTabIssues::UpdateSelected() {
 FText SPjcTabIssues::GetSelectionText() const {
 	if (AllRows.Num() == 0) return FText::GetEmpty();
 
-	const TArray<FRowPtr> Selected = GetSelected();
+	const TArray<FRowPtr>& Selected = GetSelected();
 	if (Selected.Num() == 0) {
 		// what selecting is for
 		if (Category == EPjcIssueCategory::Review)
@@ -2095,7 +2099,7 @@ TSharedPtr<SWidget> SPjcTabIssues::OnContextMenu() {
 			});
 			break;
 	}
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 FReply SPjcTabIssues::OnListKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) {
@@ -2204,7 +2208,7 @@ void SPjcTabIssues::MarkAssetsUnused(const TArray<FRowPtr>& InRows) {
 TSharedRef<SWidget> SPjcTabIssues::MakeExcludeMenu() {
 	FMenuBuilder Menu {true, nullptr};
 	AddExcludeEntries(Menu);
-	return Menu.MakeWidget();
+	return PjcWidgets::MakeMenu(Menu);
 }
 
 void SPjcTabIssues::AddExcludeEntries(FMenuBuilder& Menu) {

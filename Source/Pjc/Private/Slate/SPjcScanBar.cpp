@@ -42,12 +42,13 @@ void SPjcScanBar::Construct(const FArguments& InArgs) {
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
 				SNew(SButton)
+				.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 				.ButtonStyle(&PjcShim::GetButtonStyle427(false))
 				.ForegroundColor(FSlateColor::UseForeground())
 #endif
 				.ContentPadding(FMargin {10.0f, 4.0f, 14.0f, 4.0f})
-				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Scans project again"))))
+				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Scans the project again"))))
 				.Visibility(this, &SPjcScanBar::GetScanVisibility)
 				.OnClicked(this, &SPjcScanBar::OnScanClicked)
 				[
@@ -57,6 +58,7 @@ void SPjcScanBar::Construct(const FArguments& InArgs) {
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
 				SNew(SButton)
+				.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 				.ForegroundColor(FSlateColor::UseForeground())
 #endif
@@ -64,7 +66,7 @@ void SPjcScanBar::Construct(const FArguments& InArgs) {
 				.ContentPadding(FMargin {10.0f, 4.0f, 14.0f, 4.0f})
 				.ToolTip(PjcWidgets::MakeToolTip(TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateLambda([]() {
 					const TCHAR* Settings = TEXT("Applies changed settings and scans again");
-					return FText::FromString(FPjcScanDraft::IsChanged() || UPjcSubsystem::HasSettingsChanges() ? Settings : TEXT("Scans changed project again"));
+					return FText::FromString(FPjcScanDraft::IsChanged() || UPjcSubsystem::HasSettingsChanges() ? Settings : TEXT("Scans the changed project again"));
 				}))))
 				.Visibility(this, &SPjcScanBar::GetRescanVisibility)
 				.OnClicked(this, &SPjcScanBar::OnRescanClicked)
@@ -83,6 +85,7 @@ void SPjcScanBar::Construct(const FArguments& InArgs) {
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
 				SNew(SButton)
+				.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 				.ForegroundColor(FSlateColor::UseForeground())
 #endif
@@ -349,7 +352,7 @@ bool SPjcScanBar::IsCleanEnabled() const {
 FText SPjcScanBar::GetCleanToolTip() const {
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 	if (!Result.IsValid()) {
-		return FText::FromString(TEXT("Scan project first"));
+		return FText::FromString(TEXT("Scan the project first"));
 	}
 	if (NeedsRescan()) {
 		return FText::FromString(TEXT("Scan results are outdated. Scan again first"));

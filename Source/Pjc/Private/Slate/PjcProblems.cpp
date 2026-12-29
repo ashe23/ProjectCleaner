@@ -141,7 +141,7 @@ namespace PjcProblems
 
 	FPjcWindowView MakeNotRepaired(const FString& Name, const FString& Error) {
 		FPjcWindowView View = MakeView(TEXT("Issues"), TEXT("Link"), TEXT("Red"), Name + TEXT(" was not repaired"), Error + TEXT("."));
-		const TCHAR* Next = TEXT("Next: see the Output Log, then repair again.");
+		const TCHAR* Next = TEXT("Next: see Output Log, then repair again.");
 		if (Error.Contains(TEXT("read-only"))) Next = TEXT("Next: check the file out, then repair again.");
 		if (Error.Contains(TEXT("Saving"))) Next = TEXT("Next: close programs that use the file, then repair again.");
 		View.Parts.Add({SPjcWindow::MakeNote(Next, TEXT("ProjectCleaner.Color.Link"), View.Width)});

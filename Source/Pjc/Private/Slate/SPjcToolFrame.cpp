@@ -107,6 +107,7 @@ TSharedRef<SWidget> SPjcToolFrame::MakeStrip() {
 			SNew(SBox).WidthOverride(StripWidth).VAlign(VAlign_Top)
 			[
 				SNew(SButton)
+				.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 				.ForegroundColor(FSlateColor::UseForeground())
 #endif
@@ -302,6 +303,7 @@ TSharedRef<SWidget> SPjcToolFrame::MakeContent(const TSharedRef<SWidget>& Conten
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center)
 			[
 				SNew(SButton)
+				.Cursor(EMouseCursor::Hand)
 #if ENGINE_MAJOR_VERSION < 5
 				.ForegroundColor(FSlateColor::UseForeground())
 #endif

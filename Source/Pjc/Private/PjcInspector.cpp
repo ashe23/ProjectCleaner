@@ -79,7 +79,7 @@ void FPjcInspectorModel::Build(const FPjcScanResult& Result, FPjcInspectorCache*
 	}
 
 	// a project with thousands of assets takes a moment: a progress window once it does
-	FScopedSlowTask Reading {static_cast<float>(Scanned.Num()), FText::FromString(TEXT("Reading references..."))};
+	FScopedSlowTask Reading {static_cast<float>(Scanned.Num()), FText::FromString(TEXT("Reading references\u2026"))};
 	Reading.MakeDialogDelayed(0.5f);
 	TArray<FPjcInspectorLink> Links;
 	int32 Through = 0;

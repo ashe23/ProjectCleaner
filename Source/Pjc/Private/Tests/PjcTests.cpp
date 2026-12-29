@@ -2432,6 +2432,43 @@ bool FPjcTestInspectorLinks::RunTest(const FString& Parameters) {
 	return true;
 }
 
+// Clickable widgets under the root without the hand cursor, on the widget itself or on one it is in. Lists make their
+// rows first. Disabled widgets have the arrow, the parts of text boxes and headers belong to the engine
+static TArray<FString> PjcTestFindNoHand(const TSharedRef<SWidget>& Root, int32& OutNum) {
+	struct FEntry
+	{
+		TSharedRef<SWidget> Widget;
+		bool bHand;
+	};
+	TArray<FString> Found;
+	TArray<FEntry> Stack {
+	  FEntry {Root, false}
+	};
+	while (Stack.Num() > 0) {
+		FEntry Entry = PjcShim::PopArray(Stack);
+		const FString Type = Entry.Widget->GetType().ToString();
+		if (!Entry.Widget->IsEnabled() || Type.Contains(TEXT("SearchBox")) || Type.Contains(TEXT("EditableText"))) continue;
+
+		const FCursorReply Reply = Entry.Widget->OnCursorQuery(FGeometry {}, FPointerEvent {});
+		Entry.bHand |= Reply.IsEventHandled() && Reply.GetCursorType() == EMouseCursor::Hand;
+		const bool bList = Type.StartsWith(TEXT("SListView")) || Type.StartsWith(TEXT("STreeView")) || Type.StartsWith(TEXT("STileView"));
+		const bool bRow = !bList && (Type.Contains(TEXT("AssetRow")) || Type.Contains(TEXT("FolderRow")) || Type.Contains(TEXT("IssueRow")));
+		if (bRow || Type == TEXT("SButton") || Type == TEXT("SCheckBox") || Type == TEXT("SComboButton") || Type == TEXT("SMenuEntryButton")) {
+			++OutNum;
+			if (!Entry.bHand) Found.AddUnique(Type + TEXT(" ") + Entry.Widget->GetReadableLocation());
+		}
+		if (bList) {
+			Entry.Widget->SlatePrepass(1.0f);
+			Entry.Widget->Tick(FGeometry::MakeRoot(FVector2D {800.0f, 600.0f}, FSlateLayoutTransform {}), 0.0, 0.0f);
+		}
+		if (Type == TEXT("STableColumnHeader")) continue;
+
+		FChildren* Children = Entry.Widget->GetChildren();
+		for (int32 Index = 0; Children && Index < Children->Num(); ++Index) Stack.Add(FEntry {Children->GetChildAt(Index), Entry.bHand});
+	}
+	return Found;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestUiTabs, "ProjectCleaner.UI.Tabs", PJC_TEST_FLAGS)
 
 bool FPjcTestUiTabs::RunTest(const FString& Parameters) {
@@ -2506,6 +2543,19 @@ bool FPjcTestUiTabs::RunTest(const FString& Parameters) {
 		TabInspector->Inspect(PackageOf(Fixture, TEXT("C_UnusedLeaf")));
 		TestFalse(TEXT("an unused asset has no Why used"), TabInspector->GetView() == EPjcInspectorView::WhyUsed);
 	}
+	const auto TestCursors = [this](const TCHAR* Name, const TSharedRef<SWidget>& Root) {
+		int32 Num = 0;
+		for (const FString& Type : PjcTestFindNoHand(Root, Num)) {
+			AddError(FString::Printf(TEXT("%s: no hand cursor on %s"), Name, *Type));
+		}
+		AddInfo(FString::Printf(TEXT("%s: hand cursor on %d widgets"), Name, Num));
+		TestTrue(FString::Printf(TEXT("%s: has clickable widgets"), Name), Num > 0);
+	};
+	TestCursors(TEXT("Assets"), TabUnused);
+	TestCursors(TEXT("Issues"), TabIssues);
+	TestCursors(TEXT("Inspector"), TabInspector);
+	TestCursors(TEXT("menu of the Inspector"), TabInspector->MakeFocusMenu());
+
 	const FName Outside {TEXT("/Engine/EngineMaterials/WorldGridMaterial")};
 	TabInspector->Inspect(Outside);
 	TestEqual(TEXT("inspector shows a package outside the scan"), TabInspector->GetFocus(), Outside);

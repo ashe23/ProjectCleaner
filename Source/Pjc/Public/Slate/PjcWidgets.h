@@ -169,4 +169,7 @@ namespace PjcWidgets
 
 	// Menu entry with a check mark while *bChecked is true; OnClick changes it
 	void AddMenuToggle(FMenuBuilder& Menu, const FString& Label, const FString& ToolTip, const bool* bChecked, TFunction<void()> OnClick);
+
+	// The widget of a menu, with the hand cursor on its entries. The engine gives them none
+	TSharedRef<SWidget> MakeMenu(class FMultiBoxBuilder& Menu);
 }	// namespace PjcWidgets
