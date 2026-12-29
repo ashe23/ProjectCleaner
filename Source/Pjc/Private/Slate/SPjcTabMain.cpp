@@ -211,11 +211,10 @@ TSharedRef<SDockTab> SPjcTabMain::OnTabInspectorSpawn(const FSpawnTabArgs& Args)
 void SPjcTabMain::CreateMenuBarTabs(FMenuBuilder& MenuBuilder, const TSharedPtr<FTabManager> TabManagerPtr) {
 	if (!TabManagerPtr.IsValid()) return;
 
-#if !WITH_EDITOR
-	FGlobalTabmanager::Get()->PopulateTabSpawnerMenu(MenuBuilder, WorkspaceMenu::GetMenuStructure().GetStructureRoot());
-#endif
-
-	TabManagerPtr->PopulateLocalTabSpawnerMenu(MenuBuilder);
+	// by name: the engine also adds the tabs of other plugins that have no place in a menu
+	for (const FName Tab : {PjcConstants::TabAssetsUnused, PjcConstants::TabInspector, PjcConstants::TabIssues}) {
+		TabManagerPtr->PopulateTabSpawnerMenu(MenuBuilder, Tab);
+	}
 }
 
 void SPjcTabMain::CreateMenuBarSettings(FMenuBuilder& MenuBuilder) {
