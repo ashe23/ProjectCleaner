@@ -128,7 +128,7 @@ class SPjcTabInspector final : public SCompoundWidget
 	// bAsk: a big load is asked about first
 	void ShowWhere(const bool bAsk = true);
 	const TMap<FName, FPjcLocations>& GetLocations() const {
-		return Locations;
+		return Locations.GetRead();
 	}
 
   private:
@@ -294,10 +294,8 @@ class SPjcTabInspector final : public SCompoundWidget
 	TArray<FItemPtr> TreeItems;
 	TSharedPtr<STreeView<FItemPtr>> TreeView;
 
-	// Where references are set: the assets that hold them are loaded for that, only when asked. What was read stays
-	// until the next scan, also after the loaded assets are let go
-	TMap<FName, FPjcLocations> Locations;
-	TArray<FName> LoadedHere;
+	// Where references are set: the assets that hold them are loaded for that, only when asked
+	FPjcLocationStore Locations;
 	// rows checked in the Loaded filter, to unload
 	TSet<FName> UnloadPicked;
 };

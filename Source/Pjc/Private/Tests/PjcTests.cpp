@@ -2100,6 +2100,118 @@ bool FPjcTestInspectorModel::RunTest(const FString& Parameters) {
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestInspectorSources, "ProjectCleaner.Inspector.Sources", PJC_TEST_FLAGS)
+
+bool FPjcTestInspectorSources::RunTest(const FString& Parameters) {
+	// a graph by hand. Mesh is used by three maps (hard, soft in fewer steps, only through a plugin that is not scanned),
+	// by a data asset that the first map loads, by code, and by an unused asset
+	enum
+	{
+		MapHard,
+		MapSoft,
+		MapPlugin,
+		MapAbove,
+		Data,
+		Actor,
+		PluginTop,
+		PluginLow,
+		Material,
+		Unused,
+		Mesh,
+		OtherPlugin,
+		Lonely,
+		CircleA,
+		CircleB,
+		Num
+	};
+	const TCHAR* Names[] = {
+	  TEXT("/Game/MapHard"),
+	  TEXT("/Game/MapSoft"),
+	  TEXT("/Game/MapPlugin"),
+	  TEXT("/Game/MapAbove"),
+	  TEXT("/Game/Data"),
+	  TEXT("/Game/Actor"),
+	  TEXT("/Plugin/Top"),
+	  TEXT("/Plugin/Low"),
+	  TEXT("/Game/Material"),
+	  TEXT("/Game/Unused"),
+	  TEXT("/Game/Mesh"),
+	  TEXT("/Other/Asset"),
+	  TEXT("/Game/Lonely"),
+	  TEXT("/Circle/A"),
+	  TEXT("/Circle/B")
+	};
+	const FName Map {TEXT("Map")};
+	FPjcInspectorModel Model;
+	for (int32 Node = 0; Node < Num; ++Node) {
+		const bool bOutside = Node == PluginTop || Node == PluginLow || Node == OtherPlugin || Node == CircleA || Node == CircleB;
+		const bool bMap = Node <= MapAbove;
+		const bool bEngine = Node == Material || Node == Lonely;
+		Model.Packages.Add(FName {Names[Node]});
+		Model.Assets.AddDefaulted();
+		Model.Uses.AddDefaulted();
+		Model.UsedBy.AddDefaulted();
+		Model.Sizes.Add(100);
+		Model.bScanned.Add(!bOutside);
+		Model.bUsed.Add(!bOutside && Node != Unused);
+		Model.bGame.Add(!bOutside && Node != Unused);
+		Model.bRoot.Add(bMap || Node == Data || Node == Actor || bEngine);
+		Model.PrimaryTypes.Add(bMap ? Map : Node == Data ? FName {TEXT("GameData")} : FName {});
+		Model.Reasons.Add(
+			bMap || Node == Data ? EPjcUsageReason::Primary
+				: Node == Actor	 ? EPjcUsageReason::Indirect
+				: bEngine		 ? EPjcUsageReason::EngineReferenced
+				: Node == Mesh	 ? EPjcUsageReason::Dependency
+								 : EPjcUsageReason::None
+		);
+	}
+	const auto Link = [&Model](const int32 From, const int32 To, const EPjcLinkKind Kind = EPjcLinkKind::Hard) {
+		Model.Uses[From].Add(FPjcModelLink {To, Kind});
+		Model.UsedBy[To].Add(FPjcModelLink {From, Kind});
+	};
+	Link(MapAbove, MapHard);
+	Link(MapHard, Data);
+	Link(Data, Actor);
+	Link(Actor, Mesh);
+	Link(MapSoft, Mesh, EPjcLinkKind::Soft);
+	Link(MapHard, Mesh, EPjcLinkKind::Soft);
+	Link(MapPlugin, PluginTop);
+	Link(PluginTop, PluginLow);
+	Link(PluginLow, Material);
+	Link(Material, Mesh);
+	Link(Unused, Mesh);
+	Link(OtherPlugin, Lonely);
+	Link(CircleA, CircleB);
+	Link(CircleB, CircleA);
+
+	const TArray<FPjcSource> Sources = Model.GetSources(Mesh);
+	const auto Is = [&Sources](const int32 Index, const int32 Node, const EPjcLinkKind Kind, const TArray<int32>& Path) {
+		return Sources.IsValidIndex(Index) && Sources[Index].Node == Node && Sources[Index].Kind == Kind && Sources[Index].Path == Path;
+	};
+	TestEqual(TEXT("three maps, the data asset and the asset that code names"), Sources.Num(), 5);
+	TestTrue(TEXT("the hard path wins over the shorter soft one"), Is(0, MapHard, EPjcLinkKind::Hard, {MapHard, Data, Actor, Mesh}));
+	TestTrue(
+		TEXT("a path through a plugin outside the scan"), Is(1, MapPlugin, EPjcLinkKind::Hard, {MapPlugin, PluginTop, PluginLow, Material, Mesh})
+	);
+	TestTrue(TEXT("soft paths after the hard ones"), Is(2, MapSoft, EPjcLinkKind::Soft, {MapSoft, Mesh}));
+	TestTrue(TEXT("other primary assets after the maps"), Is(3, Data, EPjcLinkKind::Hard, {Data, Actor, Mesh}));
+	TestTrue(TEXT("other sources last"), Is(4, Actor, EPjcLinkKind::Hard, {Actor, Mesh}) && Sources[4].Type.IsNone());
+
+	const TArray<FPjcSource> OfLonely = Model.GetSources(Lonely);
+	TestTrue(TEXT("a plugin that nothing uses is the source"), OfLonely.Num() == 1 && OfLonely[0].Node == OtherPlugin);
+	const TArray<FPjcSource> OfMap = Model.GetSources(MapAbove);
+	TestTrue(TEXT("a map is its own source"), OfMap.Num() == 1 && OfMap[0].Node == MapAbove && OfMap[0].Path.Num() == 1 && OfMap[0].Type == Map);
+	TestEqual(TEXT("an unused asset has no source"), Model.GetSources(Unused).Num(), 0);
+
+	// a plugin asset in a circle, nothing else uses it
+	Model.Uses[OtherPlugin].Reset();
+	Model.UsedBy[Lonely].Reset();
+	Link(CircleA, Lonely);
+	const TArray<FPjcSource> OfCircle = Model.GetSources(Lonely);
+	TestTrue(TEXT("a circle outside the scan still has an answer"), OfCircle.Num() == 1 && OfCircle[0].Node == Lonely);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestInspectorScan, "ProjectCleaner.Inspector.Scan", PJC_TEST_FLAGS)
 
 bool FPjcTestInspectorScan::RunTest(const FString& Parameters) {
@@ -2149,6 +2261,40 @@ bool FPjcTestInspectorScan::RunTest(const FString& Parameters) {
 		TestEqual(TEXT("object library references hard"), static_cast<int32>(LibraryLink->Kind), static_cast<int32>(EPjcLinkKind::Hard));
 	}
 	TestTrue(TEXT("a root reaches the leaf"), Model.GetDepth(Leaf, PjcLinkKinds::All) != INDEX_NONE);
+
+	// paths to what brings it into the game: every step is a reference, an asset of a plugin outside the scan is a source
+	const auto IsPath = [&Model](const FPjcSource& Source, const int32 To) {
+		for (int32 Index = 1; Index < Source.Path.Num(); ++Index) {
+			const int32 Next = Source.Path[Index];
+			if (!Model.Uses[Source.Path[Index - 1]].ContainsByPredicate([Next](const FPjcModelLink& Each) {
+					return Each.Other == Next;
+				})) {
+				return false;
+			}
+		}
+		return Source.Path.Num() > 0 && Source.Path[0] == Source.Node && Source.Path.Last() == To;
+	};
+	const int32 ByPlugin = Model.Find(PackageOf(Fixture, TEXT("C_RefByPlugin")));
+	if (TestTrue(TEXT("asset used by a plugin in the model"), ByPlugin != INDEX_NONE)) {
+		const TArray<FPjcSource> Sources = Model.GetSources(ByPlugin);
+		if (TestEqual(TEXT("the plugin asset is its source"), Sources.Num(), 1)) {
+			TestEqual(TEXT("named"), Model.Packages[Sources[0].Node], PackageOf(Fixture, TEXT("OL_PluginLib")));
+			TestTrue(TEXT("with a path of references"), IsPath(Sources[0], ByPlugin));
+		}
+	}
+	int32 NumPaths = 0;
+	for (int32 Node = 0; Node < Model.Num(); ++Node) {
+		if (!Model.bGame[Node]) continue;
+
+		const TArray<FPjcSource> Sources = Model.GetSources(Node);
+		TestTrue(FString::Printf(TEXT("%s has a source"), *Model.Packages[Node].ToString()), Sources.Num() > 0);
+		for (const FPjcSource& Source : Sources) {
+			if (!IsPath(Source, Node))
+				AddError(FString::Printf(TEXT("%s: a path has a step that is no reference"), *Model.Packages[Node].ToString()));
+			++NumPaths;
+		}
+	}
+	TestTrue(TEXT("paths checked"), NumPaths > 0);
 
 	// unused: no root reaches it, nothing goes with it as used
 	const int32 Unused = Model.Find(PackageOf(Fixture, TEXT("C_UnusedLeaf")));
@@ -2217,6 +2363,34 @@ bool FPjcTestInspectorScan::RunTest(const FString& Parameters) {
 				TestTrue(TEXT("every place is of an asset the lists show"), Listed.Contains(Existing.Target));
 			}
 		}
+
+		// a stopped read keeps what it has, the next one reads the rest
+		FPjcLocationStore Store;
+		TArray<FName> Failed;
+		const TArray<FName> Both {Library, LeafPackage};
+		const bool bAll = Store.ReadAll(
+			Both,
+			[LeafPackage](const FName Each) {
+				return Each != LeafPackage;
+			},
+			Failed
+		);
+		TestFalse(TEXT("the read was stopped"), bAll);
+		TestTrue(TEXT("what was read stays"), Store.IsRead(Library) && !Store.IsRead(LeafPackage));
+		int32 NumSteps = 0;
+		TestTrue(
+			TEXT("the next read ends"),
+			Store.ReadAll(
+				Both,
+				[&NumSteps](const FName) {
+					++NumSteps;
+					return true;
+				},
+				Failed
+			)
+		);
+		TestEqual(TEXT("and reads only the rest"), NumSteps, 1);
+		TestEqual(TEXT("nothing failed"), Failed.Num(), 0);
 		TestFalse(TEXT("nothing to read for no asset"), FPjcLocationReader::CanRead(TEXT("/Game/Pjc/NoSuchAsset")));
 	}
 	return true;

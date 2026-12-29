@@ -4,6 +4,7 @@
 #include "PjcShim.h"
 #include "PjcSubsystem.h"
 // Engine Headers
+#include "Engine/AssetManager.h"
 #include "Engine/World.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/PackageName.h"
@@ -28,6 +29,9 @@ namespace
 		Cache->Owners.Add(External, Owner);
 		return Owner;
 	}
+
+	// Primary asset type of maps, as the Asset Manager names it
+	const FName PjcInspectorMapType {TEXT("Map")};
 
 	// from this many files on a list shows that it works: a map can have thousands
 	constexpr int32 PjcInspectorSlowAt = 64;
@@ -69,6 +73,8 @@ void FPjcInspectorModel::Build(const FPjcScanResult& Result, FPjcInspectorCache*
 	bUsed.Reset();
 	bRoot.Reset();
 	Reasons.Reset();
+	bGame.Reset();
+	PrimaryTypes.Reset();
 	StartRoots.Reset();
 	IndexOf.Reset();
 	DominatorCache.Reset();
@@ -82,30 +88,8 @@ void FPjcInspectorModel::Build(const FPjcScanResult& Result, FPjcInspectorCache*
 	for (const FAssetData& Asset : Result.Redirectors) {
 		Known.Add(Asset.PackageName, &Asset);
 	}
-	IAssetRegistry& Registry = UPjcSubsystem::GetModuleAssetRegistry().Get();
-	TArray<FAssetData> Found;
-	const auto Add = [&](const FName Package) {
-		if (const int32* Existing = IndexOf.Find(Package)) return *Existing;
-
-		const int32 Index = Packages.Add(Package);
-		IndexOf.Add(Package, Index);
-		if (const FAssetData* const* Asset = Known.Find(Package)) {
-			Assets.Add(**Asset);
-		}
-		else {
-			Found.Reset();
-			Registry.GetAssetsByPackageName(Package, Found);
-			Assets.Add(Found.Num() > 0 ? Found[0] : FAssetData {});
-		}
-		Uses.AddDefaulted();
-		UsedBy.AddDefaulted();
-		Sizes.Add(Result.GetSize(Package));
-		const FPjcAssetUsage* Usage = Result.Usage.Find(Package);
-		bScanned.Add(Usage != nullptr);
-		bUsed.Add(Usage && Usage->bUsed);
-		bRoot.Add(Usage && Usage->bUsed && Usage->Parent.IsNone());
-		Reasons.Add(Usage ? Usage->Reason : EPjcUsageReason::None);
-		return Index;
+	const auto Add = [this, &Result, &Known](const FName Package) {
+		return AddNode(Package, Result, Known);
 	};
 
 	TArray<FName> Scanned;
@@ -145,6 +129,8 @@ void FPjcInspectorModel::Build(const FPjcScanResult& Result, FPjcInspectorCache*
 		}
 	}
 
+	ReadOutside(Scanned.Num(), Result, *Cache);
+
 	// kept for another asset, not through a reference of the game: a localized copy for its source, an asset for the
 	// label that lists it or whose folder it is in, a cue for what fires it. The route goes through that asset
 	for (int32 Node = 0; Node < Scanned.Num(); ++Node) {
@@ -167,6 +153,90 @@ void FPjcInspectorModel::Build(const FPjcScanResult& Result, FPjcInspectorCache*
 		}
 		Uses[*Parent].Add(FPjcModelLink {Node, EPjcLinkKind::Hard, Usage->Reason, false});
 		UsedBy[Node].Add(FPjcModelLink {*Parent, EPjcLinkKind::Hard, Usage->Reason, false});
+	}
+}
+
+int32 FPjcInspectorModel::AddNode(const FName Package, const FPjcScanResult& Result, const TMap<FName, const FAssetData*>& Known) {
+	if (const int32* Existing = IndexOf.Find(Package)) return *Existing;
+
+	const int32 Index = Packages.Add(Package);
+	IndexOf.Add(Package, Index);
+	if (const FAssetData* const* Asset = Known.Find(Package)) {
+		Assets.Add(**Asset);
+	}
+	else {
+		TArray<FAssetData> Found;
+		UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPackageName(Package, Found);
+		Assets.Add(Found.Num() > 0 ? Found[0] : FAssetData {});
+	}
+	Uses.AddDefaulted();
+	UsedBy.AddDefaulted();
+	Sizes.Add(Result.GetSize(Package));
+	const FPjcAssetUsage* Usage = Result.Usage.Find(Package);
+	bScanned.Add(Usage != nullptr);
+	bUsed.Add(Usage && Usage->bUsed);
+	bRoot.Add(Usage && Usage->bUsed && Usage->Parent.IsNone());
+	Reasons.Add(Usage ? Usage->Reason : EPjcUsageReason::None);
+	bGame.Add(Usage && Usage->bUsed && Result.GetStatus(Package) == EPjcAssetStatus::Used);
+
+	FName Type;
+	if (PjcShim::GetAssetClassName(Assets[Index]) == PjcShim::GetClassName(UWorld::StaticClass())) {
+		// a map of the engine is no map of the game
+		if (Usage ? Usage->Reason == EPjcUsageReason::Primary : !UPjcSubsystem::PathIsEngineContent(Package.ToString())) Type = PjcInspectorMapType;
+	}
+	else if (Usage && Usage->Reason == EPjcUsageReason::Primary) {
+		// "Type:Name", or the class when the Asset Manager has no id for it
+		FString Left;
+		Type = FName {*(Usage->Detail.Split(TEXT(":"), &Left, nullptr) ? Left : Usage->Detail)};
+	}
+	else if (!Usage && Assets[Index].IsValid() && PjcShim::IsAssetManagerValid()) {
+		// an experience in a plugin outside the scan
+		const FPrimaryAssetId Id = UAssetManager::Get().GetPrimaryAssetIdForData(Assets[Index]);
+		if (Id.IsValid()) Type = Id.PrimaryAssetType.GetName();
+	}
+	PrimaryTypes.Add(Type);
+	return Index;
+}
+
+void FPjcInspectorModel::ReadOutside(const int32 NumScanned, const FPjcScanResult& Result, FPjcInspectorCache& Cache) {
+	IAssetRegistry& Registry = UPjcSubsystem::GetModuleAssetRegistry().Get();
+	TArray<int32> Queue;
+	for (int32 Node = 0; Node < NumScanned; ++Node) {
+		Queue.Add(Node);
+	}
+	TSet<int32> Outside;
+	TArray<FName> Referencers;
+	for (int32 Head = 0; Head < Queue.Num(); ++Head) {
+		Referencers.Reset();
+		Registry.GetReferencers(Packages[Queue[Head]], Referencers);
+		for (FName User : Referencers) {
+			// the references of scanned assets are read
+			if (Result.Usage.Contains(User) || User.ToString().StartsWith(TEXT("/Script/"))) continue;
+
+			if (IsExternal(User)) {
+				User = PjcInspectorOwnerOf(User, &Cache);
+				if (User.IsNone() || Result.Usage.Contains(User)) continue;
+			}
+			bool bKnown = false;
+			const int32 Node = AddNode(User, Result, {});
+			Outside.Add(Node, &bKnown);
+			if (!bKnown) Queue.Add(Node);
+		}
+	}
+
+	// only what is on a way to a scanned asset
+	TArray<FPjcInspectorLink> Links;
+	int32 Through = 0;
+	for (int32 Index = NumScanned; Index < Queue.Num(); ++Index) {
+		const int32 From = Queue[Index];
+		GetLinks(Packages[From], false, Links, Through, &Cache);
+		for (const FPjcInspectorLink& Link : Links) {
+			const int32 To = Find(Link.Package);
+			if (To == INDEX_NONE || To == From || (To >= NumScanned && !Outside.Contains(To))) continue;
+
+			Uses[From].Add(FPjcModelLink {To, Link.Kind, EPjcUsageReason::None, Link.bThrough});
+			UsedBy[To].Add(FPjcModelLink {From, Link.Kind, EPjcUsageReason::None, Link.bThrough});
+		}
 	}
 }
 
@@ -414,6 +484,105 @@ TArray<int32> FPjcInspectorModel::GetKeyRoutes(const TArray<FPjcRoute>& Routes) 
 			});
 			if (!bClash) Out.Add(Index);
 		}
+	}
+	return Out;
+}
+
+TArray<FPjcSource> FPjcInspectorModel::GetSources(const int32 Node) const {
+	TArray<FPjcSource> Out;
+	if (!Packages.IsValidIndex(Node)) return Out;
+
+	// up from the asset, one queue for each kind of reference: a soft path waits until every hard one is walked
+	struct FStep
+	{
+		int32 Node;
+		int32 Next;
+	};
+	TMap<int32, int32> Next;
+	TMap<int32, int32> Ranks;
+	TArray<int32> Order;
+	TArray<int32> Primaries;
+	TArray<int32> Others;
+	const auto Walk = [&](const bool bAnyUsed) {
+		Next.Reset();
+		Ranks.Reset();
+		Order.Reset();
+		TArray<FStep> Queues[3];
+		int32 Heads[3] = {0, 0, 0};
+		Queues[0].Add(FStep {Node, INDEX_NONE});
+		for (;;) {
+			int32 Rank = 0;
+			while (Rank < 3 && Heads[Rank] >= Queues[Rank].Num()) ++Rank;
+			if (Rank == 3) break;
+
+			const FStep Step = Queues[Rank][Heads[Rank]++];
+			const int32 Current = Step.Node;
+			if (Next.Contains(Current)) continue;
+
+			Next.Add(Current, Step.Next);
+			Ranks.Add(Current, Rank);
+			Order.Add(Current);
+			const bool bPrimary = !PrimaryTypes[Current].IsNone();
+			if (bPrimary && Current != Node) {
+				Primaries.Add(Current);
+				if (PrimaryTypes[Current] == PjcInspectorMapType) continue;
+			}
+
+			bool bUser = false;
+			bool bOutsideUser = false;
+			for (const FPjcModelLink& Link : UsedBy[Current]) {
+				if (bScanned[Link.Other] && !(bAnyUsed ? bUsed : bGame)[Link.Other]) continue;
+
+				bUser = true;
+				bOutsideUser |= !bScanned[Link.Other];
+				if (!Next.Contains(Link.Other)) Queues[FMath::Max(Rank, PjcInspectorKindRank(Link))].Add(FStep {Link.Other, Current});
+			}
+			// used for its own reason. Used by content outside the scan is no end: what uses that content is
+			const bool bOwnReason = bRoot[Current] && (Reasons[Current] != EPjcUsageReason::EngineReferenced || !bOutsideUser);
+			if ((bScanned[Current] ? bOwnReason : !bUser) && (Current == Node || !bPrimary)) Others.Add(Current);
+		}
+	};
+	Walk(false);
+	// a label is an editor asset, but what its cook rule packages ships
+	if (Primaries.Num() == 0 && Others.Num() == 0 && bGame[Node]) Walk(true);
+
+	// content outside the scan that uses itself in a circle has no end: the first asset that the scan counts as used
+	if (Primaries.Num() == 0 && Others.Num() == 0) {
+		const int32* End = Order.FindByPredicate([this](const int32 Each) {
+			return bRoot[Each];
+		});
+		if (End) Others.Add(*End);
+	}
+
+	Primaries.Sort([this, &Ranks](const int32 A, const int32 B) {
+		const bool bMapA = PrimaryTypes[A] == PjcInspectorMapType;
+		const bool bMapB = PrimaryTypes[B] == PjcInspectorMapType;
+		if (bMapA != bMapB) return bMapA;
+		if (PrimaryTypes[A] != PrimaryTypes[B]) return PrimaryTypes[A].LexicalLess(PrimaryTypes[B]);
+		if (Ranks[A] != Ranks[B]) return Ranks[A] < Ranks[B];
+		return Packages[A].LexicalLess(Packages[B]);
+	});
+	const auto AddSource = [&](const int32 From, const FName Type) {
+		FPjcSource& Source = Out.AddDefaulted_GetRef();
+		Source.Node = From;
+		Source.Type = Type;
+		Source.Kind = Ranks[From] == 0 ? EPjcLinkKind::Hard : Ranks[From] == 1 ? EPjcLinkKind::Soft : EPjcLinkKind::EditorOnly;
+		for (int32 Each = From; Each != INDEX_NONE; Each = Next[Each]) {
+			Source.Path.Add(Each);
+		}
+	};
+	for (const int32 Each : Primaries) {
+		AddSource(Each, PrimaryTypes[Each]);
+	}
+	// one for each plugin outside the scan
+	TSet<FString> Roots;
+	for (const int32 Each : Others) {
+		if (!bScanned[Each]) {
+			bool bKnown = false;
+			Roots.Add(Packages[Each].ToString().Mid(1).Left(Packages[Each].ToString().Mid(1).Find(TEXT("/"))), &bKnown);
+			if (bKnown) continue;
+		}
+		AddSource(Each, Each == Node ? PrimaryTypes[Each] : FName {});
 	}
 	return Out;
 }

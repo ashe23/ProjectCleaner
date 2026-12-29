@@ -81,10 +81,23 @@ struct FPjcRoute
 	bool bEditor = false;
 };
 
+// What brings an asset into the game: a primary asset, or an asset used for another reason (code, settings, a plugin)
+struct FPjcSource
+{
+	int32 Node = INDEX_NONE;
+	// Primary asset type ("Map"), None for another source
+	FName Type;
+	// The weakest reference on the way
+	EPjcLinkKind Kind = EPjcLinkKind::Hard;
+	// From the source down to the asset. Only the asset when the game loads it by itself
+	TArray<int32> Path;
+};
+
 /**
  * Every reference between the scanned assets, read once per scan for the Inspector. It answers one question at a time
  * about an asset: which root keeps it and through what, what every route passes, what goes when it goes, what uses it
- * and what it uses over all levels. Assets outside the scanned content are in it as the ends of references.
+ * and what it uses over all levels. Of the content outside the scan (engine, ignored plugins) it has what scanned assets
+ * use, and what uses scanned assets, directly or through other content outside the scan.
  */
 struct FPjcInspectorModel
 {
@@ -100,6 +113,10 @@ struct FPjcInspectorModel
 	TArray<bool> bUsed;
 	TArray<bool> bRoot;
 	TArray<EPjcUsageReason> Reasons;
+	// The game uses it (status Used)
+	TArray<bool> bGame;
+	// Primary asset type, None when it is not a primary asset
+	TArray<FName> PrimaryTypes;
 	// Roots the game starts from: the default, server and transition maps of the project settings. Routes from them come
 	// first, then from other primary assets, then from maps (often test maps)
 	TSet<int32> StartRoots;
@@ -134,6 +151,10 @@ struct FPjcInspectorModel
 	TArray<FPjcRoute> GetRoutes(const int32 Node, const uint8 Kinds, const TMap<int32, int32>& Prefer = {}) const;
 	// The top route and up to two that differ most from it: another class of root, another asset using it
 	TArray<int32> GetKeyRoutes(const TArray<FPjcRoute>& Routes) const;
+
+	// What brings it into the game, each with its shortest path: maps, the other primary assets, then other sources. A path of
+	// hard references comes before a shorter one with a soft reference. What loads a map is not followed: the map is the answer
+	TArray<FPjcSource> GetSources(const int32 Node) const;
 
 	struct FReach
 	{
@@ -191,6 +212,11 @@ struct FPjcInspectorModel
 	mutable TArray<FDominators> DominatorCache;
 
 	TMap<FName, int32> IndexOf;
+
+	// Adds a package once. Returns its node
+	int32 AddNode(const FName Package, const FPjcScanResult& Result, const TMap<FName, const FAssetData*>& Known);
+	// Adds the content outside the scan that uses the first NumScanned nodes, over all levels
+	void ReadOutside(const int32 NumScanned, const FPjcScanResult& Result, FPjcInspectorCache& Cache);
 
 	static void ReadLinks(const FName Package, const bool bUsedBy, TArray<FPjcInspectorLink>& Out, int32& OutThrough, FPjcInspectorCache* Cache);
 };

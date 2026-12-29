@@ -213,15 +213,15 @@ bool FPjcLocationReader::IsLoaded(const FName Package) {
 	return Loaded && Loaded->IsFullyLoaded();
 }
 
-int64 FPjcLocationReader::GetLoadSize(const FName Package) {
-	// the package and everything it loads with it (hard references) that is not in memory yet
+int64 FPjcLocationReader::GetLoadSize(const TArray<FName>& Packages) {
+	// the packages and everything they load with them (hard references) that is not in memory yet
 	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 	IAssetRegistry& Registry = UPjcSubsystem::GetModuleAssetRegistry().Get();
-	TArray<FName> Queue {Package};
-	TSet<FName> Seen {Package};
+	TArray<FName> Queue {Packages};
+	TSet<FName> Seen {Packages};
 	TArray<FAssetDependency> Dependencies;
 	int64 Size = 0;
-	for (int32 Head = 0; Head < Queue.Num() && Head < 4000; ++Head) {
+	for (int32 Head = 0; Head < Queue.Num() && Head < 20000; ++Head) {
 		const FName Current = Queue[Head];
 		if (IsLoaded(Current)) continue;
 
@@ -306,6 +306,30 @@ int32 FPjcLocationReader::Unload(const TArray<FName>& Packages) {
 	int32 Gone = 0;
 	for (const FName Package : Packages) {
 		Gone += IsLoaded(Package) ? 0 : 1;
+	}
+	return Gone;
+}
+
+bool FPjcLocationStore::ReadAll(const TArray<FName>& Packages, TFunctionRef<bool(const FName Package)> OnStep, TArray<FName>& OutFailed) {
+	for (const FName Package : Packages) {
+		if (Read.Contains(Package)) continue;
+		if (!OnStep(Package)) return false;
+
+		FPjcLocations Places;
+		if (!FPjcLocationReader::Read(Package, Places)) {
+			OutFailed.Add(Package);
+			continue;
+		}
+		if (Places.bLoadedHere) Loaded.Add(Package);
+		Read.Add(Package, MoveTemp(Places));
+	}
+	return true;
+}
+
+int32 FPjcLocationStore::Unload(const TArray<FName>& Packages) {
+	const int32 Gone = FPjcLocationReader::Unload(Packages);
+	for (const FName Package : Packages) {
+		Loaded.Remove(Package);
 	}
 	return Gone;
 }

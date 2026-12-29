@@ -444,7 +444,7 @@ bool SPjcTabInspector::EnsureModel() {
 
 	// what was read belongs to the scan it was read in; what was loaded for it stays to be unloaded
 	Cache.Reset();
-	Locations.Reset();
+	Locations.ResetRead();
 	Model.Build(Result, &Cache);
 	// the model holds every reference now: the registry answers are not needed again
 	Cache.Reset();
@@ -663,7 +663,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeFinder() {
 								.Text_Lambda([this]() {
 									const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 									int64 Size = 0;
-									for (const FName Package : LoadedHere) Size += Result.GetSize(Package);
+									for (const FName Package : Locations.GetLoaded()) Size += Result.GetSize(Package);
 									return FText::FromString(PjcFormat::Size(Size));
 								})
 								.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Disk size of loaded assets"))))
@@ -784,7 +784,7 @@ void SPjcTabInspector::ApplyFinderFilter() {
 	FinderBase.Reset();
 	TMap<FName, FPjcClassBarItem> Classes;
 	TMap<EStatusFilter, int32> Counts;
-	if (FinderStatus == EStatusFilter::Loaded && LoadedHere.Num() == 0) FinderStatus = EStatusFilter::All;
+	if (FinderStatus == EStatusFilter::Loaded && Locations.GetLoaded().Num() == 0) FinderStatus = EStatusFilter::All;
 	for (const FRowPtr& Row : FinderAll) {
 		if (!FinderText.IsEmpty() && !Row->Name.Contains(FinderText) && !Row->Path.Contains(FinderText) && !Row->ClassLabel.Contains(FinderText))
 			continue;
@@ -793,7 +793,7 @@ void SPjcTabInspector::ApplyFinderFilter() {
 			: Row->Status == EPjcAssetStatus::EditorOnly					 ? EStatusFilter::EditorOnly
 			: Row->Status == EPjcAssetStatus::Review						 ? EStatusFilter::Review
 																			 : EStatusFilter::Unused;
-		const bool bLoaded = LoadedHere.Contains(Row->Package);
+		const bool bLoaded = Locations.GetLoaded().Contains(Row->Package);
 		++Counts.FindOrAdd(EStatusFilter::All);
 		++Counts.FindOrAdd(RowFilter);
 		if (bLoaded) ++Counts.FindOrAdd(EStatusFilter::Loaded);
@@ -894,7 +894,7 @@ TSharedRef<ITableRow> SPjcTabInspector::OnGenerateFinderRow(FRowPtr Row, const T
 			[
 				SNew(STextBlock)
 				.Visibility_Lambda([this, Row]() {
-					return FinderStatus != EStatusFilter::Loaded && LoadedHere.Contains(Row->Package) ? EVisibility::Visible : EVisibility::Collapsed;
+					return FinderStatus != EStatusFilter::Loaded && Locations.GetLoaded().Contains(Row->Package) ? EVisibility::Visible : EVisibility::Collapsed;
 				})
 				.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Loaded by the Inspector"))))
 				.Text(FText::FromString(TEXT("\u25CF")))
@@ -987,17 +987,17 @@ TSharedRef<SWidget> SPjcTabInspector::MakeMain() {
 					.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
 					.ContentPadding(FMargin {0.0f})
 					.Cursor(EMouseCursor::Hand)
-					.Visibility_Lambda([this]() { return NeedRead.Num() == 0 && LoadedHere.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+					.Visibility_Lambda([this]() { return NeedRead.Num() == 0 && Locations.GetLoaded().Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
 					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(
 						TEXT("The Inspector loaded these assets to read reference locations. ")
 						TEXT("Click to select them in Assets"))))
 					.OnClicked_Lambda([this]() {
-						PjcTabs::SelectAssets(TabManager, LoadedHere);
+						PjcTabs::SelectAssets(TabManager, Locations.GetLoaded().Array());
 						return FReply::Handled();
 					})
 					[
 						SNew(STextBlock)
-						.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("\u25CF %d loaded"), LoadedHere.Num())); })
+						.Text_Lambda([this]() { return FText::FromString(FString::Printf(TEXT("\u25CF %d loaded"), Locations.GetLoaded().Num())); })
 						.Font(FPjcStyles::GetFont("Regular", 8))
 						.ColorAndOpacity(PjcInspectorColor("ProjectCleaner.Color.Yellow"))
 					]
@@ -1010,7 +1010,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeMain() {
 					.ForegroundColor(FSlateColor::UseForeground())
 #endif
 					.ContentPadding(FMargin {8.0f, 0.0f})
-					.Visibility_Lambda([this]() { return NeedRead.Num() == 0 && LoadedHere.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+					.Visibility_Lambda([this]() { return NeedRead.Num() == 0 && Locations.GetLoaded().Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
 					.ToolTip(PjcWidgets::MakeToolTip(FText::FromString(TEXT("Unloads assets that the Inspector loaded. Found locations stay until next scan"))))
 					.OnClicked_Lambda([this]() {
 						UnloadRead();
@@ -2569,7 +2569,7 @@ void SPjcTabInspector::UpdateNeedRead() {
 		const FItemPtr& Item = Visible[Head];
 		if (Item->Kind == FPjcInspectorItem::EKind::Asset && Item->Link.Via == EPjcUsageReason::None) {
 			const FName Holder = Model.Packages[Item->Holder];
-			if (!Locations.Contains(Holder) && !NeedRead.Contains(Holder) && FPjcLocationReader::CanRead(Holder)) NeedRead.Add(Holder);
+			if (!Locations.IsRead(Holder) && !NeedRead.Contains(Holder) && FPjcLocationReader::CanRead(Holder)) NeedRead.Add(Holder);
 		}
 		if (Item->bBuilt && TreeView->IsItemExpanded(Item)) Visible.Append(Item->Children);
 	}
@@ -3042,7 +3042,7 @@ TSharedPtr<SWidget> SPjcTabInspector::OnTreeContextMenu() {
 		Menu.EndSection();
 		Menu.BeginSection(NAME_None);
 		const FName Holder = Model.Packages[Item->Holder];
-		if (Item->Link.Via == EPjcUsageReason::None && !Locations.Contains(Holder) && FPjcLocationReader::CanRead(Holder)) {
+		if (Item->Link.Via == EPjcUsageReason::None && !Locations.IsRead(Holder) && FPjcLocationReader::CanRead(Holder)) {
 			PjcWidgets::AddMenuEntry(
 				Menu,
 				EPjcMenuIcon::None,
@@ -3202,10 +3202,7 @@ void SPjcTabInspector::ReadHolders(const TArray<FName>& Holders, const bool bAsk
 
 	// a big load is asked about first: the editor stops while it loads. Each asset counts with what it loads that is not
 	// in memory yet
-	int64 Size = 0;
-	for (const FName Holder : Holders) {
-		Size += FPjcLocationReader::GetLoadSize(Holder);
-	}
+	const int64 Size = FPjcLocationReader::GetLoadSize(Holders);
 	if (bAsk && Size > PjcInspectorAskAbove) {
 		const FString Them = Holders.Num() == 1 ? TEXT("it with everything it needs") : TEXT("them with everything they need");
 		FPjcWindowView View;
@@ -3225,17 +3222,16 @@ void SPjcTabInspector::ReadHolders(const TArray<FName>& Holders, const bool bAsk
 	TArray<FName> Failed;
 	{
 		FScopedSlowTask Loading {static_cast<float>(Holders.Num()), FText::FromString(TEXT("Reading where references are set..."))};
-		Loading.MakeDialogDelayed(0.3f);
-		for (const FName Holder : Holders) {
-			Loading.EnterProgressFrame(1.0f, FText::FromString(PjcInspectorShortName(Holder)));
-			FPjcLocations Read;
-			if (!FPjcLocationReader::Read(Holder, Read)) {
-				Failed.Add(Holder);
-				continue;
-			}
-			if (Read.bLoadedHere) LoadedHere.AddUnique(Holder);
-			Locations.Add(Holder, MoveTemp(Read));
-		}
+		// Cancel keeps what is read
+		Loading.MakeDialogDelayed(0.3f, true);
+		Locations.ReadAll(
+			Holders,
+			[&Loading](const FName Holder) {
+				Loading.EnterProgressFrame(1.0f, FText::FromString(PjcInspectorShortName(Holder)));
+				return !Loading.ShouldCancel();
+			},
+			Failed
+		);
 	}
 	ApplyFinderFilter();
 	RebuildTree();
@@ -3243,15 +3239,12 @@ void SPjcTabInspector::ReadHolders(const TArray<FName>& Holders, const bool bAsk
 }
 
 void SPjcTabInspector::UnloadRead() {
-	UnloadPackages(TArray<FName> {LoadedHere});
+	UnloadPackages(Locations.GetLoaded().Array());
 }
 
 void SPjcTabInspector::UnloadPackages(const TArray<FName>& Packages) {
 	const int32 Num = Packages.Num();
-	const int32 Gone = FPjcLocationReader::Unload(Packages);
-	LoadedHere.RemoveAll([&Packages](const FName Package) {
-		return Packages.Contains(Package);
-	});
+	const int32 Gone = Locations.Unload(Packages);
 	for (const FName Package : Packages) UnloadPicked.Remove(Package);
 	ApplyFinderFilter();
 	if (Num > 0) {
