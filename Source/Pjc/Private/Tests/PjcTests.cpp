@@ -36,6 +36,7 @@
 #include "Slate/SPjcOverviewPanel.h"
 #include "Slate/SPjcHelpWindow.h"
 #include "Slate/SPjcWindow.h"
+#include "Slate/PjcProblems.h"
 #include "Slate/PjcWidgets.h"
 #include "Pjc.h"
 #include "HAL/FileManager.h"
@@ -3113,6 +3114,11 @@ bool FPjcTestCloseEditors::RunTest(const FString& Parameters) {
 	FAssetRegistryModule::AssetCreated(Curve);
 	Curve->MarkPackageDirty();
 	if (!TestTrue(TEXT("saved"), UEditorLoadingAndSavingUtils::SavePackages({Curve->GetOutermost()}, false))) return false;
+
+	// a copy that an editor keeps for itself, as the material editor does
+	UCurveFloat* Copy = NewObject<UCurveFloat>(GetTransientPackage(), NAME_None, RF_Public);
+	const TArray<FAssetData> Edited = PjcProblems::GetEditedAssets({Curve, Copy, nullptr});
+	TestTrue(TEXT("the window lists only real assets"), Edited.Num() == 1 && Edited[0].PackageName == Curve->GetOutermost()->GetFName());
 
 	UAssetEditorSubsystem* Editors = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 	Editors->OpenEditorForAsset(Curve);

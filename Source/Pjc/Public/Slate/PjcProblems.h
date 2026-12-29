@@ -31,6 +31,8 @@ namespace PjcProblems
 	FPjcWindowView MakeNoCollection();
 
 	// Clean project: asset editors that did not close
+	// The assets of the open editors, without the temporary objects that some editors add
+	TArray<FAssetData> GetEditedAssets(const TArray<UObject*>& Edited);
 	FPjcWindowView MakeEditorsOpen();
 
 	// The delete
