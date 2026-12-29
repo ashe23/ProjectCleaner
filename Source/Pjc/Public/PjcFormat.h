@@ -12,9 +12,19 @@ namespace PjcFormat
 		return FText::AsNumber(Num).ToString();
 	}
 
+	// Plural of a word or a class label, e.g. assets, matches, Skeletal Meshes, Curve Libraries
+	inline FString PluralWord(const FString& One) {
+		for (const TCHAR* End : {TEXT("s"), TEXT("x"), TEXT("z"), TEXT("ch"), TEXT("sh")}) {
+			if (One.EndsWith(End)) return One + TEXT("es");
+		}
+		// a vowel before the y keeps it: key, keys
+		const bool bVowel = One.Len() < 2 || FString {TEXT("aeiou")}.Contains(One.Mid(One.Len() - 2, 1));
+		return One.EndsWith(TEXT("y")) && !bVowel ? One.LeftChop(1) + TEXT("ies") : One + TEXT("s");
+	}
+
 	// Count with its word, e.g. 1 asset, 3 assets
 	inline FString Plural(const int64 Num, const FString& One) {
-		return Count(Num) + TEXT(" ") + One + (Num == 1 ? TEXT("") : TEXT("s"));
+		return Count(Num) + TEXT(" ") + (Num == 1 ? One : PluralWord(One));
 	}
 
 	// Size on disk with three significant digits, e.g. 512 B, 10.1 KiB, 425 KiB, 1.07 MiB

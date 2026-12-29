@@ -10,6 +10,7 @@
 #include "PjcClean.h"
 #include "Slate/SPjcScanSettings.h"
 #include "PjcCookInfo.h"
+#include "PjcFormat.h"
 #include "PjcOverview.h"
 #include "PjcScanDraft.h"
 #include "PjcSettings.h"
@@ -317,6 +318,19 @@ bool FPjcTestPaths::RunTest(const FString& Parameters) {
 #endif
 	TestFalse(TEXT("regular folder is not external"), UPjcSubsystem::FolderIsExternal(TEXT("/Game/Maps")));
 
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestFormat, "ProjectCleaner.Format", PJC_TEST_FLAGS)
+
+bool FPjcTestFormat::RunTest(const FString& Parameters) {
+	TestEqual(TEXT("one"), PjcFormat::Plural(1, TEXT("Skeletal Mesh")), FString {TEXT("1 Skeletal Mesh")});
+	TestEqual(TEXT("none"), PjcFormat::Plural(0, TEXT("asset")), FString {TEXT("0 assets")});
+	TestEqual(TEXT("ends in sh"), PjcFormat::Plural(2, TEXT("Skeletal Mesh")), FString {TEXT("2 Skeletal Meshes")});
+	TestEqual(TEXT("ends in ch"), PjcFormat::Plural(2, TEXT("match")), FString {TEXT("2 matches")});
+	TestEqual(TEXT("ends in s"), PjcFormat::Plural(2, TEXT("Blueprint Class")), FString {TEXT("2 Blueprint Classes")});
+	TestEqual(TEXT("ends in y"), PjcFormat::Plural(2, TEXT("Object Library")), FString {TEXT("2 Object Libraries")});
+	TestEqual(TEXT("ends in a vowel and y"), PjcFormat::Plural(2, TEXT("key")), FString {TEXT("2 keys")});
 	return true;
 }
 

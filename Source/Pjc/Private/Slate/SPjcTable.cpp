@@ -365,7 +365,7 @@ FPjcTable FPjcTable::MakeFolders(const TArray<FString>& Folders) {
 }
 
 FString FPjcTable::Plural(const int32 Num, const TCHAR* One) {
-	return PjcFormat::Count(Num) + TEXT(" ") + One + (Num == 1 ? TEXT("") : TEXT("s"));
+	return PjcFormat::Plural(Num, One);
 }
 
 // SPjcTable

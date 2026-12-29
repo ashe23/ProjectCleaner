@@ -158,12 +158,6 @@ namespace
 		return Steps == 0 ? FString {TEXT("itself a root")} : PjcInspectorPlural(Steps, TEXT("step"));
 	}
 
-	// Plural of a class label: "Level Sequences", "Blueprint Classes"
-	FString PjcInspectorClassPlural(const int32 Num, const FString& Label) {
-		if (Num == 1) return Label;
-		return Label.EndsWith(TEXT("s")) ? Label + TEXT("es") : Label + TEXT("s");
-	}
-
 	FString PjcInspectorShortName(const FName Package) {
 		return FPackageName::GetShortName(Package);
 	}
@@ -1718,7 +1712,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeAnswer() {
 						Parts.Add(TEXT("+") + PjcInspectorPlural(ByClass.Num() - 3, TEXT("kind")));
 						break;
 					}
-					Parts.Add(PjcFormat::Count(Pair.Value) + TEXT(" ") + PjcInspectorClassPlural(Pair.Value, Pair.Key));
+					Parts.Add(PjcFormat::Plural(Pair.Value, Pair.Key));
 				}
 				Add(Kept, PjcInspectorNumber(PjcFormat::Count(NumRoutes)));
 				Add(Kept, PjcInspectorText(TEXT("roots \u00B7 ") + FString::Join(Parts, TEXT(" \u00B7 "))));
@@ -2011,7 +2005,7 @@ TSharedRef<SWidget> SPjcTabInspector::MakeRouteMenu() {
 		);
 		for (const auto& Pair : ByClass) {
 			const TArray<int32> Indices = Pair.Value;
-			const FString Title = PjcFormat::Count(Indices.Num()) + TEXT(" ") + PjcInspectorClassPlural(Indices.Num(), Pair.Key);
+			const FString Title = PjcFormat::Plural(Indices.Num(), Pair.Key);
 			Menu.AddSubMenu(
 				FText::FromString(Title), FText::GetEmpty(), FNewMenuDelegate::CreateLambda([this, Indices, Label, Pick](FMenuBuilder& Sub) {
 					for (int32 Each = 0; Each < Indices.Num() && Each < PjcInspectorPage; ++Each) {
@@ -2701,7 +2695,7 @@ FString SPjcTabInspector::GetStatsText() const {
 		const int32 Hits = SearchResult.Hits.Num();
 		return FString::Printf(
 			TEXT("%s%s in %s \u00B7 branches that lead to them"),
-			*PjcInspectorPlural(Hits, TEXT("match")).Replace(TEXT("matchs"), TEXT("matches")),
+			*PjcInspectorPlural(Hits, TEXT("match")),
 			Hits >= FPjcInspectorModel::MaxHits ? TEXT(" (the first)") : TEXT(""),
 			*PjcInspectorPlural(SearchResult.Searched, TEXT("asset"))
 		);
