@@ -2678,7 +2678,8 @@ bool FPjcTestCleanGate::RunTest(const FString& Parameters) {
 // editor closes and saves the layout; "no size" is a valid answer.
 class FPjcTestWindow : public FGenericWindow
 {
-public:
+  public:
+
 	explicit FPjcTestWindow(const TSharedPtr<FGenericWindow>& Window) {
 		if (Window.IsValid() && Window->IsDefinitionValid()) Definition = MakeShared<FGenericWindowDefinition>(Window->GetDefinition());
 	}
