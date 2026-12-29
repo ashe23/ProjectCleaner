@@ -31,6 +31,7 @@
 #include "Slate/SPjcFilterPills.h"
 #include "Slate/SPjcTabIssues.h"
 #include "Slate/SPjcTabUnused.h"
+#include "Slate/SPjcInspectorList.h"
 #include "Slate/SPjcTabInspector.h"
 #include "Slate/SPjcOverviewPanel.h"
 #include "Slate/SPjcHelpWindow.h"
@@ -2046,57 +2047,68 @@ bool FPjcTestInspectorModel::RunTest(const FString& Parameters) {
 	Link(Focus, D, EPjcLinkKind::Hard);
 	Link(D, E, EPjcLinkKind::Hard);
 	Link(R1, E, EPjcLinkKind::EditorOnly);
-	const uint8 All = PjcLinkKinds::All;
 
-	const TArray<FPjcRoute> Routes = Model.GetRoutes(Focus, All);
-	if (TestEqual(TEXT("every root keeps it"), Routes.Num(), 2)) {
-		TestEqual(TEXT("the hard route first"), Routes[0].Root, static_cast<int32>(R1));
-		TestEqual(TEXT("a route runs from the root to the asset"), Routes[0].Path.Last(), static_cast<int32>(Focus));
-		TestEqual(TEXT("steps of the route"), Routes[0].Steps, 3);
+	TestEqual(TEXT("C keeps it"), Model.GetKeeper(Focus), static_cast<int32>(C));
+	TestEqual(TEXT("two roots keep C, no single asset"), Model.GetKeeper(C), FPjcInspectorModel::SeveralRoots);
+	TestEqual(TEXT("a root has no keeper"), Model.GetKeeper(R1), static_cast<int32>(INDEX_NONE));
+	TestEqual(TEXT("Focus keeps D"), Model.GetKeeper(D), static_cast<int32>(Focus));
+	TestEqual(TEXT("R1 keeps E too, no single asset"), Model.GetKeeper(E), FPjcInspectorModel::SeveralRoots);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestInspectorPlaces, "ProjectCleaner.Inspector.Places", PJC_TEST_FLAGS)
+
+bool FPjcTestInspectorPlaces::RunTest(const FString& Parameters) {
+	struct FShort
+	{
+		TArray<FString> Parts;
+		const TCHAR* Text;
+	};
+	const FShort Cases[] = {
+	  {{TEXT("Components"), TEXT("CharacterMesh0"), TEXT("Skeletal Mesh Asset")}, TEXT("CharacterMesh0 | Skeletal Mesh Asset")},
+	  { {TEXT("Class defaults"), TEXT("Mesh_GEN_VARIABLE"), TEXT("Static Mesh")},					TEXT("Mesh | Static Mesh")},
+	  {		  {TEXT("Asset"), TEXT("Materials"), TEXT("[1] Material Interface")},						 TEXT("Materials [1]")},
+	  {		 {TEXT("Material graph"), TEXT("TextureSample_12"), TEXT("Texture")},			   TEXT("TextureSample | Texture")},
+	  {										   {TEXT("Asset"), TEXT("Skeleton")},							  TEXT("Skeleton")},
+	  {	   {TEXT("One"), TEXT("Two"), TEXT("Three"), TEXT("Four"), TEXT("Five")},			TEXT("One | \u2026 | Four | Five")},
+	};
+	for (const FShort& Each : Cases) {
+		TestEqual(FString {TEXT("short place")}, FString::Join(FPjcPlace::Shorten(Each.Parts), TEXT(" | ")), FString {Each.Text});
 	}
-	// key routes differ in the class of the root or the asset using it: these two share both (C), one is enough
-	TestEqual(TEXT("routes alike are one key route"), Model.GetKeyRoutes(Routes).Num(), 1);
-	TestEqual(TEXT("steps from the nearest root"), Model.GetDepth(Focus, All), 3);
 
-	const TArray<int32> Choke = Model.GetChoke(Focus, All);
-	TestTrue(TEXT("every route passes C"), Choke.Num() > 0 && Choke[0] == C);
-	TestEqual(TEXT("C keeps it"), Model.GetKeeper(Focus, All), static_cast<int32>(C));
-	TestEqual(TEXT("two roots keep C, no single asset"), Model.GetKeeper(C, All), FPjcInspectorModel::SeveralRoots);
-	TestEqual(TEXT("a root has no keeper"), Model.GetKeeper(R1, All), static_cast<int32>(INDEX_NONE));
-
-	const TArray<int32> Retained = Model.GetRetained(Focus, All);
-	TestTrue(TEXT("what goes with it: itself first"), Retained.Num() > 0 && Retained[0] == Focus);
-	TestTrue(TEXT("D goes with it"), Retained.Contains(D));
-	TestFalse(TEXT("E stays: R1 keeps it too"), Retained.Contains(E));
-	// without editor-only references only Focus keeps E
-	TestTrue(
-		TEXT("E goes too when editor-only references do not count"), Model.GetRetained(Focus, PjcLinkKinds::Hard | PjcLinkKinds::Soft).Contains(E)
+	const FName Target {TEXT("/Game/Target")};
+	FPjcLocations Read;
+	Read.Places.Add(
+		FPjcLocation {
+		  Target, {TEXT("Asset"), TEXT("Materials")},
+			TEXT("[0] Material Interface")
+	}
 	);
-	// without soft references R2 does not reach it
-	TestEqual(TEXT("hard references only: one route"), Model.GetRoutes(Focus, PjcLinkKinds::Hard).Num(), 1);
-
-	const FPjcInspectorModel::FReach Up = Model.GetReach(Focus, true, All);
-	TestEqual(TEXT("what uses it over all levels"), Up.Num, 5);
-	const FPjcInspectorModel::FReach Down = Model.GetReach(Focus, false, All);
-	TestEqual(TEXT("what it uses over all levels"), Down.Num, 2);
-	TestEqual(TEXT("size it pulls in"), Down.Size, static_cast<int64>(200));
-
-	const FPjcInspectorModel::FWhatIf Without = Model.GetWhatIf(Focus, C, All);
-	TestFalse(TEXT("without C it is unused"), Without.bStill);
-	TestEqual(TEXT("without C it goes with D"), Without.Num, 2);
-	const FPjcInspectorModel::FWhatIf WithoutA = Model.GetWhatIf(C, A, All);
-	TestTrue(TEXT("without A, C is still used"), WithoutA.bStill);
-	TestTrue(TEXT("still used through B"), WithoutA.Path.Contains(B));
-
-	const FPjcInspectorModel::FSearch Found = Model.Search(Focus, false, All, [&Model](const int32, const FPjcModelLink& Each) {
-		return Model.Packages[Each.Other] == FName {TEXT("/Game/E")};
-	});
-	TestTrue(TEXT("search finds E over two levels"), Found.Hits.Contains(E));
-	TestTrue(TEXT("the branch to it stays"), Found.Keep.Contains(D));
-
-	// a circle does not hang the answers
-	Link(Focus, C, EPjcLinkKind::Hard);
-	TestEqual(TEXT("circle: routes still found"), Model.GetRoutes(Focus, PjcLinkKinds::Hard | PjcLinkKinds::Soft).Num(), 2);
+	Read.Places.Add(
+		FPjcLocation {
+		  Target, {TEXT("Asset"), TEXT("Materials")},
+			TEXT("[1] Material Interface")
+	}
+	);
+	Read.Places.Add(
+		FPjcLocation {
+		  Target, {TEXT("Class defaults"), TEXT("Key_1")},
+			 TEXT("Value")
+	}
+	);
+	Read.Places.Add(
+		FPjcLocation {
+		  Target, {TEXT("Class defaults"), TEXT("Key_2")},
+			 TEXT("Value")
+	}
+	);
+	Read.Places.Add(FPjcLocation {Target, {TEXT("Asset")}, TEXT("Asset Bundle Data")});
+	Read.Places.Add(FPjcLocation {TEXT("/Game/Other"), {TEXT("Asset")}, TEXT("Other")});
+	const TArray<FPjcPlace> Places = FPjcPlace::Find(Read, Target);
+	if (TestEqual(TEXT("places of the target, alike ones are one"), Places.Num(), 3)) {
+		TestEqual(TEXT("slots are in one group"), Places[0].GetGroup(), Places[1].GetGroup());
+		TestEqual(TEXT("both full paths stay"), Places[2].Full.Num(), 2);
+	}
 	return true;
 }
 
@@ -2236,14 +2248,7 @@ bool FPjcTestInspectorScan::RunTest(const FString& Parameters) {
 
 	// used: the label keeps the library, the library the leaf
 	TestTrue(TEXT("the label is a root"), Model.bRoot[Root]);
-	const TArray<FPjcRoute> Routes = Model.GetRoutes(Leaf, PjcLinkKinds::All);
-	const FPjcRoute* Route = Routes.FindByPredicate([Root](const FPjcRoute& Each) {
-		return Each.Root == Root;
-	});
-	if (TestNotNull(TEXT("the label keeps the leaf"), Route)) {
-		TestTrue(TEXT("through the library"), Route->Path.Contains(Chain));
-		TestEqual(TEXT("ending in the leaf"), Route->Path.Last(), Leaf);
-	}
+	TestEqual(TEXT("the library keeps the leaf"), Model.GetKeeper(Leaf), Chain);
 	const FPjcModelLink* LabelLink = Model.Uses[Root].FindByPredicate([Chain](const FPjcModelLink& Each) {
 		return Each.Other == Chain;
 	});
@@ -2260,7 +2265,6 @@ bool FPjcTestInspectorScan::RunTest(const FString& Parameters) {
 	if (TestNotNull(TEXT("library references the leaf"), LibraryLink)) {
 		TestEqual(TEXT("object library references hard"), static_cast<int32>(LibraryLink->Kind), static_cast<int32>(EPjcLinkKind::Hard));
 	}
-	TestTrue(TEXT("a root reaches the leaf"), Model.GetDepth(Leaf, PjcLinkKinds::All) != INDEX_NONE);
 
 	// paths to what brings it into the game: every step is a reference, an asset of a plugin outside the scan is a source
 	const auto IsPath = [&Model](const FPjcSource& Source, const int32 To) {
@@ -2300,8 +2304,7 @@ bool FPjcTestInspectorScan::RunTest(const FString& Parameters) {
 	const int32 Unused = Model.Find(PackageOf(Fixture, TEXT("C_UnusedLeaf")));
 	if (TestTrue(TEXT("unused leaf in the model"), Unused != INDEX_NONE)) {
 		TestFalse(TEXT("unused"), Model.bUsed[Unused]);
-		TestEqual(TEXT("no root reaches an unused asset"), Model.GetDepth(Unused, PjcLinkKinds::All), static_cast<int32>(INDEX_NONE));
-		TestEqual(TEXT("an unused asset has no route"), Model.GetRoutes(Unused, PjcLinkKinds::All).Num(), 0);
+		TestEqual(TEXT("nothing keeps an unused asset"), Model.GetKeeper(Unused), static_cast<int32>(INDEX_NONE));
 		TestTrue(TEXT("its unused user is in the model"), Model.UsedBy[Unused].ContainsByPredicate([&Model, &Fixture](const FPjcModelLink& Each) {
 			return Model.Packages[Each.Other] == PackageOf(Fixture, TEXT("OL_UnusedRoot"));
 		}));
@@ -2324,7 +2327,7 @@ bool FPjcTestInspectorScan::RunTest(const FString& Parameters) {
 				return Each.Other == FolderLabel;
 			})
 		);
-		TestEqual(TEXT("so nothing keeps the listed asset"), Model.GetRoutes(Labeled, PjcLinkKinds::All).Num(), 0);
+		TestEqual(TEXT("so nothing keeps the listed asset"), Model.GetKeeper(Labeled), static_cast<int32>(INDEX_NONE));
 		const FPjcModelLink* Keeps = Model.UsedBy[Packaged].FindByPredicate([PackagedLabel](const FPjcModelLink& Each) {
 			return Each.Other == PackagedLabel;
 		});
@@ -2484,12 +2487,24 @@ bool FPjcTestUiTabs::RunTest(const FString& Parameters) {
 	}
 	if (FPjcTestFixture::IsTestHost()) {
 		TabInspector->Inspect(PackageOf(Fixture, TEXT("C_ChainLeaf")));
-		TabInspector->ShowUses(false);
-		TestTrue(TEXT("inspector lists what uses a used asset"), TabInspector->GetTreeItems().Num() > 0);
+		TestTrue(TEXT("an asset that only the editor needs has no Why used"), TabInspector->GetView() == EPjcInspectorView::UsedBy);
+		TabInspector->ShowView(EPjcInspectorView::UsedBy);
+		if (TestTrue(TEXT("inspector lists what uses a used asset"), TabInspector->GetList().IsValid())) {
+			TestEqual(TEXT("one user"), TabInspector->GetList()->GetRows().Num(), 1);
+			// what is read shows as rows under the asset
+			TabInspector->ShowWhere(false);
+			TabInspector->GetList()->Toggle(TabInspector->GetList()->GetRows()[0]);
+			TestTrue(TEXT("the places of the user"), TabInspector->GetList()->GetRows().Num() > 1);
+			TestEqual(TEXT("nothing left to read"), TabInspector->GetList()->GetUnread().Num(), 0);
+		}
 		TabInspector->Inspect(PackageOf(Fixture, TEXT("OL_Chain")));
-		TabInspector->ShowUses(true);
-		TestTrue(TEXT("inspector lists what an asset uses"), TabInspector->GetTreeItems().Num() > 0);
-		TabInspector->ShowUses(false);
+		TabInspector->ShowView(EPjcInspectorView::Needs);
+		TestTrue(TEXT("inspector lists what an asset uses"), TabInspector->GetList().IsValid() && TabInspector->GetList()->GetRows().Num() > 0);
+		TabInspector->Inspect(PackageOf(Fixture, TEXT("C_RefByPlugin")));
+		TestTrue(TEXT("inspector shows why a used asset is used first"), TabInspector->GetWhy().IsValid());
+		TestTrue(TEXT("with a source"), TabInspector->GetSources().Num() > 0);
+		TabInspector->Inspect(PackageOf(Fixture, TEXT("C_UnusedLeaf")));
+		TestFalse(TEXT("an unused asset has no Why used"), TabInspector->GetView() == EPjcInspectorView::WhyUsed);
 	}
 	const FName Outside {TEXT("/Engine/EngineMaterials/WorldGridMaterial")};
 	TabInspector->Inspect(Outside);

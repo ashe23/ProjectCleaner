@@ -114,9 +114,9 @@ TSharedRef<FSlateStyleSet> FPjcStyles::Create() {
 	Style->Set("ProjectCleaner.Color.ExcludedFill", Color(TEXT("#6B7480")));
 	Style->Set("ProjectCleaner.Color.KeepFill", Color(TEXT("#56606B")));
 	Style->Set("ProjectCleaner.Color.FolderTint", ColorFolder);
-	// references in the Inspector: hard ones are Muted, editor-only ones Editor
-	Style->Set("ProjectCleaner.Color.SoftLink", Color(TEXT("#9B8CF0")));
-	Style->Set("ProjectCleaner.Color.Circular", Color(TEXT("#FF8A3D")));
+	// references in the Inspector: hard ones are Muted
+	Style->Set("ProjectCleaner.Color.SoftLink", Color(TEXT("#6FB4E8")));
+	Style->Set("ProjectCleaner.Color.EditorLink", Color(TEXT("#C79BE0")));
 	// why used: reason chips and bars (none: Red, editor: Editor, excluded: Muted, folder labels: Yellow)
 	// clang-format off
 	Style->Set("ProjectCleaner.Color.Reason.Primary",		Color(TEXT("#4F9DF0")));

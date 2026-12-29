@@ -36,26 +36,6 @@ namespace
 	// from this many files on a list shows that it works: a map can have thousands
 	constexpr int32 PjcInspectorSlowAt = 64;
 
-	// Order of the kinds of root when a route is picked: what the game needs first, what only the editor or the last
-	// cook keeps last
-	int32 PjcInspectorRootRank(const EPjcUsageReason Reason) {
-		switch (Reason) {
-			case EPjcUsageReason::Primary :
-			case EPjcUsageReason::PrimaryClass :		return 0;
-			case EPjcUsageReason::GameplayCue :			return 1;
-			case EPjcUsageReason::Cinematic :			return 2;
-			case EPjcUsageReason::EngineReferenced :	return 4;
-			case EPjcUsageReason::Editor :
-			case EPjcUsageReason::EditorSource :
-			case EPjcUsageReason::Splash :				return 5;
-			case EPjcUsageReason::CookPackaged :
-			case EPjcUsageReason::EngineContentOnly :
-			case EPjcUsageReason::FolderInCode :
-			case EPjcUsageReason::GameplayCueNotFired : return 6;
-			default :									return 3;
-		}
-	}
-
 	int32 PjcInspectorKindRank(const FPjcModelLink& Link) {
 		if (Link.Via != EPjcUsageReason::None) return 0;
 		return Link.Kind == EPjcLinkKind::Hard ? 0 : Link.Kind == EPjcLinkKind::Soft ? 1 : 2;
@@ -75,9 +55,8 @@ void FPjcInspectorModel::Build(const FPjcScanResult& Result, FPjcInspectorCache*
 	Reasons.Reset();
 	bGame.Reset();
 	PrimaryTypes.Reset();
-	StartRoots.Reset();
 	IndexOf.Reset();
-	DominatorCache.Reset();
+	Dominators.Reset();
 	FPjcInspectorCache OwnCache;
 	if (!Cache) Cache = &OwnCache;
 
@@ -97,15 +76,6 @@ void FPjcInspectorModel::Build(const FPjcScanResult& Result, FPjcInspectorCache*
 	Scanned.Sort(FNameLexicalLess {});
 	for (const FName Package : Scanned) {
 		Add(Package);
-	}
-
-	// the maps the game starts in, from the project settings (Maps & Modes)
-	for (const TCHAR* Key : {TEXT("GameDefaultMap"), TEXT("ServerDefaultMap"), TEXT("TransitionMap")}) {
-		FString Map;
-		if (!GConfig->GetString(TEXT("/Script/EngineSettings.GameMapsSettings"), Key, Map, GEngineIni) || Map.IsEmpty()) continue;
-
-		const int32* Node = IndexOf.Find(FName {*FSoftObjectPath {Map}.GetLongPackageName()});
-		if (Node && bRoot[*Node]) StartRoots.Add(*Node);
 	}
 
 	// a project with thousands of assets takes a moment: a progress window once it does
@@ -245,22 +215,17 @@ int32 FPjcInspectorModel::Find(const FName Package) const {
 	return Index ? *Index : INDEX_NONE;
 }
 
-const FPjcInspectorModel::FDominators& FPjcInspectorModel::GetDominators(const uint8 Kinds) const {
-	for (const FDominators& Existing : DominatorCache) {
-		if (Existing.Kinds == Kinds) return Existing;
-	}
+const TArray<int32>& FPjcInspectorModel::GetDominators() const {
+	if (Dominators.Num() > 0) return Dominators;
 
-	// Cooper, Harvey and Kennedy over a virtual root above every root: an asset's dominator subtree is what goes when
-	// it goes, its immediate dominator the one asset every route passes
+	// Cooper, Harvey and Kennedy over a virtual root above every root: the immediate dominator of an asset is the last one
+	// that every way to it passes
 	const int32 N = Num();
 	const int32 V = N;
 	TArray<int32> Roots;
 	for (int32 Node = 0; Node < N; ++Node) {
 		if (bRoot[Node]) Roots.Add(Node);
 	}
-	const auto Counted = [this, Kinds](const FPjcModelLink& Link) {
-		return Counts(Kinds, Link) || Link.Via != EPjcUsageReason::None;
-	};
 
 	// depth first from the virtual root: post order
 	TArray<int32> Post;
@@ -291,7 +256,7 @@ const FPjcInspectorModel::FDominators& FPjcInspectorModel::GetDominators(const u
 			const TArray<FPjcModelLink>& Links = Uses[Node];
 			while (Pushed == INDEX_NONE && Stack[Top].Next < Links.Num()) {
 				const FPjcModelLink& Link = Links[Stack[Top].Next++];
-				if (Counted(Link) && !Seen[Link.Other]) Pushed = Link.Other;
+				if (!Seen[Link.Other]) Pushed = Link.Other;
 			}
 		}
 		if (Pushed != INDEX_NONE) {
@@ -322,7 +287,7 @@ const FPjcInspectorModel::FDominators& FPjcInspectorModel::GetDominators(const u
 
 			int32 New = bRoot[Node] ? V : INDEX_NONE;
 			for (const FPjcModelLink& Link : UsedBy[Node]) {
-				if (!Counted(Link) || !Seen[Link.Other] || Idom[Link.Other] == INDEX_NONE) continue;
+				if (!Seen[Link.Other] || Idom[Link.Other] == INDEX_NONE) continue;
 				New = New == INDEX_NONE ? Link.Other : Intersect(Link.Other, New);
 			}
 			if (New != INDEX_NONE && Idom[Node] != New) {
@@ -332,160 +297,17 @@ const FPjcInspectorModel::FDominators& FPjcInspectorModel::GetDominators(const u
 		}
 	}
 
-	FDominators& Out = DominatorCache.AddDefaulted_GetRef();
-	Out.Kinds = Kinds;
-	Out.Idom.SetNum(N);
-	Out.Kids.SetNum(N);
+	Dominators.SetNum(N);
 	for (int32 Node = 0; Node < N; ++Node) {
-		Out.Idom[Node] = Idom[Node] == V ? Virtual : Idom[Node];
-		if (Idom[Node] >= 0 && Idom[Node] < N) Out.Kids[Idom[Node]].Add(Node);
+		Dominators[Node] = Idom[Node] == V ? SeveralRoots : Idom[Node];
 	}
-	// steps from the nearest root
-	Out.Depth.Init(INDEX_NONE, N);
-	TArray<int32> Queue = Roots;
-	for (const int32 Root : Roots) {
-		Out.Depth[Root] = 0;
-	}
-	for (int32 Head = 0; Head < Queue.Num(); ++Head) {
-		for (const FPjcModelLink& Link : Uses[Queue[Head]]) {
-			if (!Counted(Link) || Out.Depth[Link.Other] != INDEX_NONE) continue;
-
-			Out.Depth[Link.Other] = Out.Depth[Queue[Head]] + 1;
-			Queue.Add(Link.Other);
-		}
-	}
-	return Out;
+	return Dominators;
 }
 
-int32 FPjcInspectorModel::GetDepth(const int32 Node, const uint8 Kinds) const {
-	return Packages.IsValidIndex(Node) ? GetDominators(Kinds).Depth[Node] : INDEX_NONE;
-}
-
-TArray<int32> FPjcInspectorModel::GetRetained(const int32 Node, const uint8 Kinds) const {
-	TArray<int32> Out;
-	if (!Packages.IsValidIndex(Node)) return Out;
-
-	const FDominators& Dominators = GetDominators(Kinds);
-	if (Dominators.Idom[Node] == INDEX_NONE) return Out;
-
-	Out.Add(Node);
-	for (int32 Head = 0; Head < Out.Num(); ++Head) {
-		Out.Append(Dominators.Kids[Out[Head]]);
-	}
-	return Out;
-}
-
-TArray<int32> FPjcInspectorModel::GetChoke(const int32 Node, const uint8 Kinds) const {
-	TArray<int32> Out;
-	if (!Packages.IsValidIndex(Node)) return Out;
-
-	const FDominators& Dominators = GetDominators(Kinds);
-	for (int32 Step = Dominators.Idom[Node]; Step >= 0 && Out.Num() < Num(); Step = Dominators.Idom[Step]) {
-		Out.Add(Step);
-	}
-	return Out;
-}
-
-int32 FPjcInspectorModel::GetKeeper(const int32 Node, const uint8 Kinds) const {
+int32 FPjcInspectorModel::GetKeeper(const int32 Node) const {
 	if (!Packages.IsValidIndex(Node) || bRoot[Node]) return INDEX_NONE;
 
-	const int32 Idom = GetDominators(Kinds).Idom[Node];
-	return Idom == Virtual ? SeveralRoots : Idom;
-}
-
-TArray<FPjcRoute> FPjcInspectorModel::GetRoutes(const int32 Node, const uint8 Kinds, const TMap<int32, int32>& Prefer) const {
-	TArray<FPjcRoute> Routes;
-	if (!Packages.IsValidIndex(Node)) return Routes;
-
-	// up from the asset, breadth first over the used assets that use it: the shortest route to every root
-	TMap<int32, int32> Next;
-	Next.Add(Node, INDEX_NONE);
-	TArray<int32> Queue {Node};
-	TArray<int32> Roots;
-	for (int32 Head = 0; Head < Queue.Num(); ++Head) {
-		const int32 Current = Queue[Head];
-		if (bRoot[Current]) Roots.Add(Current);
-		for (const FPjcModelLink& Link : UsedBy[Current]) {
-			if ((!Counts(Kinds, Link) && Link.Via == EPjcUsageReason::None) || !bUsed[Link.Other] || Next.Contains(Link.Other)) continue;
-
-			Next.Add(Link.Other, Current);
-			Queue.Add(Link.Other);
-		}
-	}
-
-	struct FScored
-	{
-		FPjcRoute Route;
-		TArray<int32, TInlineAllocator<6>> Score;
-	};
-	TArray<FScored> Scored;
-	for (const int32 Root : Roots) {
-		FScored& Item = Scored.AddDefaulted_GetRef();
-		for (int32 Step = Root; Step != INDEX_NONE; Step = Next.FindRef(Step)) {
-			Item.Route.Path.Add(Step);
-			if (Step == Node) break;
-		}
-		Item.Route.Root = Root;
-		Item.Route.Steps = Item.Route.Path.Num() - 1;
-		int32 Worst = 0;
-		for (int32 Index = 1; Index < Item.Route.Path.Num(); ++Index) {
-			const int32 To = Item.Route.Path[Index];
-			const FPjcModelLink* Link = Uses[Item.Route.Path[Index - 1]].FindByPredicate([To](const FPjcModelLink& Existing) {
-				return Existing.Other == To;
-			});
-			Worst = FMath::Max(Worst, Link ? PjcInspectorKindRank(*Link) : 0);
-		}
-		const EPjcUsageReason RootReason = Reasons[Root];
-		Item.Route.bEditor = Worst == 2 || RootReason == EPjcUsageReason::Editor || RootReason == EPjcUsageReason::Splash
-			|| RootReason == EPjcUsageReason::EditorSource;
-		const bool bProject = Packages[Root].ToString().StartsWith(TEXT("/Game/"));
-		// among primary assets: where the game starts, then what it loads by type (experiences, game data), then maps
-		int32 RootRank = PjcInspectorRootRank(RootReason) * 3;
-		if (StartRoots.Contains(Root)) {
-			RootRank = 0;
-		}
-		else if (RootRank == 0) {
-			RootRank = Assets[Root].IsValid() && Assets[Root].GetClass() == UWorld::StaticClass() ? 2 : 1;
-		}
-		Item.Score = {-Prefer.FindRef(Root), Item.Route.bEditor ? 1 : 0, RootRank, Worst, bProject ? 0 : 1, Item.Route.Steps};
-	}
-	Scored.Sort([this](const FScored& A, const FScored& B) {
-		for (int32 Index = 0; Index < A.Score.Num(); ++Index) {
-			if (A.Score[Index] != B.Score[Index]) return A.Score[Index] < B.Score[Index];
-		}
-		return Packages[A.Route.Root].LexicalLess(Packages[B.Route.Root]);
-	});
-	for (FScored& Item : Scored) {
-		Routes.Add(MoveTemp(Item.Route));
-	}
-	return Routes;
-}
-
-TArray<int32> FPjcInspectorModel::GetKeyRoutes(const TArray<FPjcRoute>& Routes) const {
-	TArray<int32> Out;
-	if (Routes.Num() == 0) return Out;
-
-	Out.Add(0);
-	const auto ClassOf = [this](const FPjcRoute& Route) {
-		return PjcShim::GetAssetClassName(Assets[Route.Root]);
-	};
-	const auto UserOf = [](const FPjcRoute& Route) {
-		return Route.Path.Num() > 1 ? Route.Path[Route.Path.Num() - 2] : Route.Root;
-	};
-	// first the routes that differ in both, then in one of them
-	for (const bool bBoth : {true, false}) {
-		for (int32 Index = 1; Index < Routes.Num() && Out.Num() < 3; ++Index) {
-			if (Out.Contains(Index)) continue;
-
-			const bool bClash = Out.ContainsByPredicate([&](const int32 Taken) {
-				const bool bClass = ClassOf(Routes[Taken]) != ClassOf(Routes[Index]);
-				const bool bUser = UserOf(Routes[Taken]) != UserOf(Routes[Index]);
-				return bBoth ? !(bClass && bUser) : !(bClass || bUser);
-			});
-			if (!bClash) Out.Add(Index);
-		}
-	}
-	return Out;
+	return GetDominators()[Node];
 }
 
 TArray<FPjcSource> FPjcInspectorModel::GetSources(const int32 Node) const {
@@ -560,6 +382,8 @@ TArray<FPjcSource> FPjcInspectorModel::GetSources(const int32 Node) const {
 		if (bMapA != bMapB) return bMapA;
 		if (PrimaryTypes[A] != PrimaryTypes[B]) return PrimaryTypes[A].LexicalLess(PrimaryTypes[B]);
 		if (Ranks[A] != Ranks[B]) return Ranks[A] < Ranks[B];
+		const int32 ByName = FPackageName::GetShortName(Packages[A]).Compare(FPackageName::GetShortName(Packages[B]), ESearchCase::IgnoreCase);
+		if (ByName != 0) return ByName < 0;
 		return Packages[A].LexicalLess(Packages[B]);
 	});
 	const auto AddSource = [&](const int32 From, const FName Type) {
@@ -583,108 +407,6 @@ TArray<FPjcSource> FPjcInspectorModel::GetSources(const int32 Node) const {
 			if (bKnown) continue;
 		}
 		AddSource(Each, Each == Node ? PrimaryTypes[Each] : FName {});
-	}
-	return Out;
-}
-
-FPjcInspectorModel::FReach FPjcInspectorModel::GetReach(const int32 Node, const bool bUsedBy, const uint8 Kinds) const {
-	FReach Reach;
-	if (!Packages.IsValidIndex(Node)) return Reach;
-
-	TSet<int32> Seen {Node};
-	TArray<int32> Queue {Node};
-	for (int32 Head = 0; Head < Queue.Num(); ++Head) {
-		for (const FPjcModelLink& Link : (bUsedBy ? UsedBy : Uses)[Queue[Head]]) {
-			if (!Counts(Kinds, Link) || Seen.Contains(Link.Other)) continue;
-
-			Seen.Add(Link.Other);
-			Queue.Add(Link.Other);
-			++Reach.Num;
-			Reach.Size += Sizes[Link.Other];
-		}
-	}
-	return Reach;
-}
-
-FPjcInspectorModel::FWhatIf FPjcInspectorModel::GetWhatIf(const int32 Focus, const int32 User, const uint8 Kinds) const {
-	FWhatIf Out;
-	if (!Packages.IsValidIndex(Focus) || !Packages.IsValidIndex(User)) return Out;
-
-	// every root but the user, never through the user
-	TArray<int32> Prev;
-	Prev.Init(INDEX_NONE, Num());
-	TArray<bool> Seen;
-	Seen.Init(false, Num());
-	TArray<int32> Queue;
-	for (int32 Node = 0; Node < Num(); ++Node) {
-		if (!bRoot[Node] || Node == User) continue;
-
-		Seen[Node] = true;
-		Queue.Add(Node);
-	}
-	for (int32 Head = 0; Head < Queue.Num(); ++Head) {
-		for (const FPjcModelLink& Link : Uses[Queue[Head]]) {
-			if ((!Counts(Kinds, Link) && Link.Via == EPjcUsageReason::None) || Link.Other == User || Seen[Link.Other]) continue;
-
-			Seen[Link.Other] = true;
-			Prev[Link.Other] = Queue[Head];
-			Queue.Add(Link.Other);
-		}
-	}
-	if (Seen[Focus]) {
-		Out.bStill = true;
-		for (int32 Step = Focus; Step != INDEX_NONE; Step = Prev[Step]) {
-			Out.Path.Insert(Step, 0);
-		}
-		Out.bEditor = Reasons[Out.Path[0]] == EPjcUsageReason::Editor || Reasons[Out.Path[0]] == EPjcUsageReason::EditorSource;
-		for (int32 Index = 1; Index < Out.Path.Num(); ++Index) {
-			const int32 To = Out.Path[Index];
-			const FPjcModelLink* Link = Uses[Out.Path[Index - 1]].FindByPredicate([To](const FPjcModelLink& Existing) {
-				return Existing.Other == To;
-			});
-			if (Link && PjcInspectorKindRank(*Link) == 2) Out.bEditor = true;
-		}
-		return Out;
-	}
-	// what no other root reaches then becomes unused with it
-	const FDominators& Dominators = GetDominators(Kinds);
-	for (int32 Node = 0; Node < Num(); ++Node) {
-		if (Node == User || Seen[Node] || Dominators.Idom[Node] == INDEX_NONE) continue;
-
-		++Out.Num;
-		Out.Size += Sizes[Node];
-	}
-	return Out;
-}
-
-FPjcInspectorModel::FSearch FPjcInspectorModel::Search(
-	const int32 Node,
-	const bool bUsedBy,
-	const uint8 Kinds,
-	TFunctionRef<bool(const int32 From, const FPjcModelLink& Link)> Match
-) const {
-	FSearch Out;
-	if (!Packages.IsValidIndex(Node)) return Out;
-
-	TMap<int32, int32> Prev;
-	Prev.Add(Node, INDEX_NONE);
-	TArray<int32> Queue {Node};
-	TArray<int32> Hits;
-	for (int32 Head = 0; Head < Queue.Num() && Hits.Num() < MaxHits; ++Head) {
-		for (const FPjcModelLink& Link : (bUsedBy ? UsedBy : Uses)[Queue[Head]]) {
-			if (!Counts(Kinds, Link) || Prev.Contains(Link.Other)) continue;
-
-			Prev.Add(Link.Other, Queue[Head]);
-			Queue.Add(Link.Other);
-			if (Match(Queue[Head], Link)) Hits.Add(Link.Other);
-		}
-	}
-	Out.Searched = Queue.Num() - 1;
-	for (const int32 Hit : Hits) {
-		Out.Hits.Add(Hit);
-		for (int32 Step = Hit; Step != INDEX_NONE && Step != Node && !Out.Keep.Contains(Step); Step = Prev.FindRef(Step)) {
-			Out.Keep.Add(Step);
-		}
 	}
 	return Out;
 }

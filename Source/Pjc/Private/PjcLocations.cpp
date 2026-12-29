@@ -11,6 +11,7 @@
 #include "EdGraph/EdGraphPin.h"
 #include "Engine/Blueprint.h"
 #include "Engine/BlueprintGeneratedClass.h"
+#include "Internationalization/Regex.h"
 #include "Misc/PackageName.h"
 #include "PackageTools.h"
 #include "UObject/Package.h"
@@ -332,4 +333,173 @@ int32 FPjcLocationStore::Unload(const TArray<FName>& Packages) {
 		Loaded.Remove(Package);
 	}
 	return Gone;
+}
+
+namespace
+{
+	const TCHAR* PjcPlaceArrow = TEXT(" \u203A ");
+
+	// Parts of the engine that the user never sees
+	bool PjcPlaceIsInner(const FString& Part) {
+		static const TSet<FString> Groups {
+		  TEXT("Asset"),
+		  TEXT("Blueprint"),
+		  TEXT("Class defaults"),
+		  TEXT("Components"),
+		  TEXT("EventGraph"),
+		  TEXT("Interface"),
+		  TEXT("Material graph"),
+		  TEXT("Paged Graphs"),
+		  TEXT("Root Graph"),
+		  TEXT("Root Metasound Document"),
+		  TEXT("Root Meta Sound Document"),
+		  TEXT("Version Data"),
+		  TEXT("WidgetTree")
+		};
+		// objects, with a number after the name
+		static const TSet<FString> Objects {
+		  TEXT("AnimationModifiersAssetUserData"),
+		  TEXT("NiagaraEmitter"),
+		  TEXT("NiagaraGraph"),
+		  TEXT("NiagaraScriptSource"),
+		  TEXT("SystemScriptGraph"),
+		  TEXT("SystemScriptSource"),
+		  TEXT("SystemSpawnScript"),
+		  TEXT("SystemUpdateScript"),
+		  TEXT("UserDefinedStructEditorData")
+		};
+		static const FRegexPattern Id {TEXT("[0-9A-F]{32}")};
+
+		FString Name = Part;
+		int32 Under = INDEX_NONE;
+		if (Name.FindLastChar(TEXT('_'), Under) && Name.Mid(Under + 1).IsNumeric()) Name = Name.Left(Under);
+		if (Groups.Contains(Part) || Objects.Contains(Name)) return true;
+		if (!Name.Contains(TEXT(" ")) && (Name.StartsWith(TEXT("NiagaraDataInterface")) || Name.StartsWith(TEXT("MetasoundEditorGraph"))))
+			return true;
+
+		return FRegexMatcher {Id, Part}.FindNext();
+	}
+
+	// Properties that say nothing when the part before them has a name
+	bool PjcPlaceIsFiller(const FString& Part) {
+		static const TSet<FString> Fillers {
+		  TEXT("Material Interface"),
+		  TEXT("Parameter Value"),
+		  TEXT("Default"),
+		  TEXT("Defaults"),
+		  TEXT("Literal"),
+		  TEXT("As UObject"),
+		  TEXT("Anim Track"),
+		  TEXT("Animation Reference")
+		};
+		return Fillers.Contains(Part);
+	}
+
+	// "Name[3]" -> 5, INDEX_NONE without a number at the end
+	int32 PjcPlaceSlotAt(const FString& Part) {
+		int32 Open = INDEX_NONE;
+		if (!Part.EndsWith(TEXT("]")) || !Part.FindLastChar(TEXT('['), Open)) return INDEX_NONE;
+
+		const FString Number = Part.Mid(Open + 1, Part.Len() - Open - 2);
+		return !Number.IsEmpty() && Number.IsNumeric() ? Open : INDEX_NONE;
+	}
+
+	// Without the number the editor adds to a name
+	FString PjcPlaceTidy(FString Part) {
+		Part.RemoveFromEnd(TEXT("_GEN_VARIABLE"));
+		int32 Under = INDEX_NONE;
+		if (Part.FindLastChar(TEXT('_'), Under) && Under > 0 && Under < Part.Len() - 1 && Part.Mid(Under + 1).IsNumeric()) {
+			const FString Name = Part.Left(Under);
+			const bool bWord = FChar::IsAlpha(Name[Name.Len() - 1]) && !Name.Contains(TEXT(" "));
+			if (bWord) Part = Name;
+			Part.RemoveFromEnd(TEXT("_C"), ESearchCase::CaseSensitive);
+		}
+		Part.RemoveFromEnd(TEXT(" 0"));
+		return Part;
+	}
+
+	FString PjcPlaceKindOf(const TArray<FString>& Parts) {
+		const FString& First = Parts[0];
+		if (Parts.Num() > 1) {
+			if (First == TEXT("Components")) return TEXT("Component");
+			if (First == TEXT("Class defaults")) return TEXT("Class default");
+			if (First == TEXT("WidgetTree")) return TEXT("Widget");
+			if (First == TEXT("Material graph")) return TEXT("Material node");
+			if (First == TEXT("Blueprint")) return TEXT("Blueprint setting");
+			if (First.StartsWith(TEXT("EventGraph"))) return TEXT("Graph node");
+		}
+		if (First.StartsWith(TEXT("Materials")) || First.StartsWith(TEXT("Static Materials"))) return TEXT("Material slot");
+		if (First.StartsWith(TEXT("Root Meta")) || First.StartsWith(TEXT("Metasound"))) return TEXT("MetaSound");
+		for (const FString& Part : Parts) {
+			if (Part.Contains(TEXT("Niagara"))) return TEXT("Niagara");
+		}
+		return TEXT("Property");
+	}
+}	// namespace
+
+FString FPjcPlace::GetText() const {
+	return Object.IsEmpty() ? Property : Object + PjcPlaceArrow + Property;
+}
+
+FString FPjcPlace::GetGroup() const {
+	const int32 Slot = PjcPlaceSlotAt(Property);
+	return Slot == INDEX_NONE ? Property : Property.Left(Slot).TrimEnd();
+}
+
+TArray<FString> FPjcPlace::Shorten(const TArray<FString>& Parts) {
+	TArray<FString> Out;
+	for (int32 Index = 0; Index < Parts.Num(); ++Index) {
+		if (Index < Parts.Num() - 1 && PjcPlaceIsInner(Parts[Index])) continue;
+
+		// "[1] Material Interface": the slot number goes to the list before it
+		FString Part = Parts[Index];
+		int32 Close = INDEX_NONE;
+		if (Part.StartsWith(TEXT("[")) && Part.FindChar(TEXT(']'), Close) && Part.Mid(1, Close - 1).IsNumeric()) {
+			if (Out.Num() > 0 && !Out.Last().EndsWith(TEXT("]"))) Out.Last() += TEXT(" ") + Part.Left(Close + 1);
+			Part = Part.Mid(Close + 1).TrimStart();
+		}
+		const int32 Slot = PjcPlaceSlotAt(Part);
+		if (Slot != INDEX_NONE && PjcPlaceIsFiller(Part.Left(Slot))) Part = Part.Left(Slot);
+		if (PjcPlaceIsFiller(Part) && Out.Num() > 0) continue;
+
+		Part = PjcPlaceTidy(Part);
+		if (!Part.IsEmpty() && (Out.Num() == 0 || Out.Last() != Part)) Out.Add(Part);
+	}
+	if (Out.Num() == 0 && Parts.Num() > 0) Out.Add(Parts.Last());
+	if (Out.Num() > 3) Out = TArray<FString> {Out[0], TEXT("\u2026"), Out[Out.Num() - 2], Out.Last()};
+	return Out;
+}
+
+TArray<FPjcPlace> FPjcPlace::Find(const FPjcLocations& Read, const FName Target) {
+	TArray<FPjcPlace> Out;
+	TArray<FPjcPlace> Bundles;
+	for (const FPjcLocation& Place : Read.Places) {
+		if (Place.Target != Target) continue;
+
+		TArray<FString> Parts = Place.Parts;
+		Parts.Add(Place.Property);
+		// the Asset Manager keeps a copy of soft references: shown only when nothing else holds it
+		const bool bBundle = Parts.ContainsByPredicate([](const FString& Part) {
+			return Part.StartsWith(TEXT("Asset Bundle Data"));
+		});
+		TArray<FPjcPlace>& List = bBundle ? Bundles : Out;
+
+		TArray<FString> Short = Shorten(Parts);
+		FPjcPlace Next;
+		Next.Property = Short.Last();
+		Short.RemoveAt(Short.Num() - 1);
+		Next.Object = FString::Join(Short, PjcPlaceArrow);
+		const FString Full = FString::Join(Parts, PjcPlaceArrow);
+		FPjcPlace* Same = List.FindByPredicate([&Next](const FPjcPlace& Each) {
+			return Each.Object == Next.Object && Each.Property == Next.Property;
+		});
+		if (Same) {
+			Same->Full.Add(Full);
+			continue;
+		}
+		Next.Kind = PjcPlaceKindOf(Parts);
+		Next.Full.Add(Full);
+		List.Add(Next);
+	}
+	return Out.Num() > 0 ? Out : Bundles;
 }

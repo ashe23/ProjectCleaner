@@ -81,3 +81,27 @@ class FPjcLocationStore
 	TMap<FName, FPjcLocations> Read;
 	TSet<FName> Loaded;
 };
+
+/**
+ * A place as the Inspector shows it: without the inner parts of the engine and without generated numbers. A slot number stays
+ * with its list: "Materials [1]". Places that look the same are one, with all full paths.
+ */
+struct FPjcPlace
+{
+	// The part of the asset that holds it ("CharacterMesh0"), empty for the asset itself
+	FString Object;
+	FString Property;
+	// What kind of part it is, in words of the editor: "Component", "Material slot"
+	FString Kind;
+	TArray<FString> Full;
+
+	// "CharacterMesh0 > Skeletal Mesh Asset"
+	FString GetText() const;
+	// The property without its slot number, to group by it
+	FString GetGroup() const;
+
+	// Where Target is set in the asset that was read
+	static TArray<FPjcPlace> Find(const FPjcLocations& Read, const FName Target);
+	// The parts of a full path that say something, the property last
+	static TArray<FString> Shorten(const TArray<FString>& Parts);
+};
