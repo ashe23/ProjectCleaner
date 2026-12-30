@@ -30,10 +30,14 @@ struct FPjcDeleteProgress
 	TFunction<void(int32 NumTried, int32 NumTotal, const FString& Current)> OnBatch;
 	// assets loaded so far, of all, and the last one
 	TFunction<void(int32 NumLoaded, int32 NumTotal, const FString& Current)> OnLoad;
+	// after the batches: what is left is tried once more
+	TFunction<void()> OnLeft;
 
 	bool bStopRequested = false;
 
-	// out: the delete stopped before every asset was tried
+	// out: false when the delete could not start, nothing was deleted
+	bool bStarted = false;
+	// out: a stop request left assets that the delete had not finished with
 	bool bStopped = false;
 	int32 NumTried = 0;
 };
@@ -345,7 +349,8 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static int32 ForceDeleteAssets(const TArray<FName>& Packages);
 
 	// Packages revision control does not let the editor delete: checked out by someone else or not at the latest revision.
-	// The engine refuses a whole delete batch for one of them, so they are left out before the delete.
+	// The engine refuses a whole delete batch for one of them, so they are left out before the delete. Read-only files that
+	// version control does not manage too: the engine asks for each, or fails without a word.
 	// bForSave: packages it does not let the editor check out and save instead
 	static void GetRevisionControlBlocks(const TArray<FName>& Packages, TMap<FName, FPjcKept>& OutBlocked, const bool bForSave = false);
 
@@ -620,9 +625,12 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static FString GetCaseMismatch(const FName Package);
 	// Asset registry ready, asset editors closed, unsaved assets saved
 	static bool PrepareDelete();
-	static void BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize);
+	// Takes the next assets that no asset on the list references, or a circle when there are none. Ends at the number of
+	// assets or at their size on disk
+	// @return false for a circle, its assets only go together
+	static bool BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize);
 	static int32 DeleteAssetsReferencedByFolderLabels(const TArray<FAssetData>& Assets);
-	static int32 DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Assets);
+	static int32 DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Assets, FPjcDeleteProgress* Progress);
 	// OutHolders: by object path, class and path of what holds it
 	static void RemoveAssetsHeldOutside(TArray<UObject*>& Assets, TMap<FString, FString>* OutHolders = nullptr);
 	// Why an asset no live object holds was not deleted: the first saved asset that references it
@@ -640,13 +648,17 @@ class UPjcSubsystem final : public UEditorSubsystem
 	static bool GetExclusion(const FAssetData& Asset, FPjcExclusion& OutExclusion);
 	static FString GetEngineReferencedDetail(const FAssetData& Asset);
 	// Loads the assets of a batch. False when some did not load, or the user stopped it
+	// @param bCanSplit little free memory ends the loading early. OutRest: the assets that are not in the batch then
 	static bool BucketPrepare(
-		const TArray<FAssetData>& Bucket,
+		TArray<FAssetData>& Bucket,
+		const bool bCanSplit,
+		TArray<FAssetData>& OutRest,
 		TArray<UObject*>& LoadedAssets,
 		bool& bOutCanceled,
 		const TFunction<bool(int32 NumLoaded, const FString& Current)>& OnLoad
 	);
 	// Takes out the assets that something outside the list references on disk: the engine deletes none of a list then
-	static void RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets);
+	// @param CanIgnore says which referencers do not count
+	static void RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets, const TFunction<bool(FName)>& CanIgnore = nullptr);
 	static int32 BucketDelete(const TArray<UObject*>& LoadedAssets);
 };

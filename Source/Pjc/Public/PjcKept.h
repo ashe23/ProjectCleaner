@@ -13,6 +13,9 @@ enum class EPjcKeptCause : uint8
 	NotLatest,
 	Blocked,
 	UsedByBlocked,
+	// the file is read-only and version control does not manage it, or such an asset uses it
+	ReadOnly,
+	UsedByReadOnly,
 	// a saved asset that stays references it
 	Referenced,
 	// an object of the editor holds it
@@ -31,11 +34,12 @@ enum class EPjcKeptCause : uint8
 struct FPjcKept
 {
 	EPjcKeptCause Cause = EPjcKeptCause::None;
-	// CheckedOut: the users, may be empty. UsedByBlocked, Referenced: the package. InMemory: class and path of the object
+	// CheckedOut: the users, may be empty. UsedByBlocked, UsedByReadOnly, Referenced: the package. InMemory: class and path of the object
 	FString Holder;
 
 	// Force delete cannot remove these
 	bool IsVersionControl() const;
+	bool IsReadOnly() const;
 	bool CanForceDelete() const;
 
 	// "Checked out by anna"

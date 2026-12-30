@@ -22,6 +22,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Slate/PjcActions.h"
+#include "Slate/PjcProblems.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Notifications/SProgressBar.h"
@@ -536,11 +537,22 @@ void SPjcCleanWindow::Run() {
 		SetStep(1, FString::Printf(TEXT("Loading %s of %s \u00B7 %s"), *PjcFormat::Count(NumLoaded), *PjcFormat::Count(NumTotal), *Current));
 		ProgressPtr->bStopRequested = bStopRequested;
 	};
+	Progress.OnLeft = [this, ProgressPtr]() {
+		SetStep(1, TEXT("Checking what is left\u2026"));
+		ProgressPtr->bStopRequested = bStopRequested;
+	};
 	TArray<FString> RedirectorsBefore;
 	for (const auto& Redirector : UPjcSubsystem::GetScanResult().Redirectors) {
 		RedirectorsBefore.Add(Redirector.PackageName.ToString());
 	}
 	UPjcSubsystem::DeleteAssets(ToDelete, false, false, &Progress);
+	if (!Progress.bStarted) {
+		// an asset editor stayed open, or its asset was saved: nothing was deleted, folders stay too
+		Phase = EPhase::Confirm;
+		Rebuild();
+		PjcProblems::Show(PjcProblems::MakeNotStarted());
+		return;
+	}
 	CleanResult.bStopped = Progress.bStopped;
 	Percent = 0.85f;
 
@@ -560,7 +572,7 @@ void SPjcCleanWindow::Run() {
 
 	// empty folders, not after a stop: the rest is still there
 	CleanResult.NumFoldersRemoved = 0;
-	if (!CleanResult.bStopped) {
+	if (!CleanResult.bStopped && !bStopRequested) {
 		SetStep(2, FString {});
 		TArray<FString> FoldersBefore;
 		UPjcSubsystem::GetFoldersEmpty(FoldersBefore);
@@ -607,8 +619,8 @@ TSharedRef<SWidget> SPjcCleanWindow::MakeReasons() const {
 	for (const auto& Count : Counts) {
 		const FPjcKept& Example = Examples[Count.Key];
 		FPjcTableRow& Row = Table.Rows.AddDefaulted_GetRef();
-		// the next step of UsedByBlocked names one asset
-		const bool bNames = Count.Key == EPjcKeptCause::UsedByBlocked;
+		// the next step of these names one asset
+		const bool bNames = Count.Key == EPjcKeptCause::UsedByBlocked || Count.Key == EPjcKeptCause::UsedByReadOnly;
 		const FString Next = bNames ? FString {TEXT("They can go when those assets go")} : Example.GetToDo();
 		Row.Cells = {PjcFormat::Count(Count.Value), Example.GetGroupText(), Next};
 		Row.ToolTipTitle = Example.GetGroupText();
@@ -629,7 +641,8 @@ FPjcWindowView SPjcCleanWindow::MakeDone() {
 	if (Also.Num() > 0) Text += TEXT(" ") + FString::Join(Also, TEXT(" and ")) + TEXT(" deleted.");
 
 	FString Heading = NumDeleted + NotDeleted;
-	if (CleanResult.bStopped) {
+	// a stop after the last batch leaves only assets with a reason
+	if (CleanResult.bStopped && CleanResult.NumLeft > 0) {
 		Heading = TEXT("Stopped: ") + PjcFormat::Plural(CleanResult.NumLeft, TEXT("unused asset")) + TEXT(" left");
 		Text = NumDeleted + NotDeleted + TEXT(". ") + Text;
 	}

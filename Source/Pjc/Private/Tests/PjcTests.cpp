@@ -4,6 +4,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Runtime/Launch/Resources/Version.h"
 #include "PjcInspector.h"
 #include "PjcIssues.h"
 #include "PjcLocations.h"
@@ -21,6 +22,7 @@
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Curves/CurveFloat.h"
 #include "Engine/ObjectLibrary.h"
+#include "Engine/PrimaryAssetLabel.h"
 #include "Engine/AssetManager.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GenericPlatform/GenericWindow.h"
@@ -40,6 +42,12 @@
 #include "Slate/PjcWidgets.h"
 #include "Pjc.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
+#if ENGINE_MAJOR_VERSION >= 5
+#include "HAL/PlatformFileManager.h"
+#else
+#include "HAL/PlatformFilemanager.h"
+#endif
 #include "HAL/PlatformOutputDevices.h"
 #include "Misc/EngineVersion.h"
 #include "Misc/App.h"
@@ -2958,6 +2966,202 @@ bool FPjcTestForceDelete::RunTest(const FString& Parameters) {
 		AddInfo(FString::Printf(TEXT("listed until a restart: %s"), bListed ? TEXT("yes") : TEXT("no")));
 #endif
 	}
+	return true;
+}
+
+// an asset that stays keeps what it needs: held in memory with a folder label over both, a read-only file, a stop
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestKeepNeeded, "ProjectCleaner.Unused.KeepNeeded", PJC_TEST_FLAGS)
+
+bool FPjcTestKeepNeeded::RunTest(const FString& Parameters) {
+	if (!FPjcTestFixture::IsTestHost()) {
+		AddInfo(TEXT("Skipped, deletes test assets, runs only in test host projects"));
+		return true;
+	}
+
+	const FString Root = TEXT("/Game/PjcKeepNeeded");
+	const auto FileOf = [](const FName Package) {
+		return FPaths::ConvertRelativePathToFull(
+			FPackageName::LongPackageNameToFilename(Package.ToString(), FPackageName::GetAssetPackageExtension())
+		);
+	};
+	const auto Exists = [](const FName Package) {
+		return FPackageName::DoesPackageExist(Package.ToString());
+	};
+	const FName User {*(Root / TEXT("PAL_User"))};
+	const FName Needed {*(Root / TEXT("C_Needed"))};
+	const FName Label {*(Root / TEXT("PAL_Folder"))};
+	const FName ReadOnlyUser {*(Root / TEXT("ReadOnly/OL_ReadOnly"))};
+	const FName ReadOnlyNeeded {*(Root / TEXT("ReadOnly/C_ReadOnly"))};
+	const FName Late {*(Root / TEXT("C_Late"))};
+	ON_SCOPE_EXIT {
+		FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FileOf(ReadOnlyUser), false);
+		TArray<UObject*> Left;
+		for (const FName Package : {User, Needed, Label, ReadOnlyUser, ReadOnlyNeeded, Late}) {
+			const FString Path = Package.ToString();
+			if (UObject* Object = FindObject<UObject>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path)))) Left.Add(Object);
+		}
+		if (Left.Num() > 0) ObjectTools::ForceDeleteObjects(Left, false);
+		FPjcTestFixture::DeleteTestFolder(Root);
+	};
+
+	TArray<UPackage*> Packages;
+	const auto Create = [&Packages](UClass* Class, const FName Package) {
+		const FString Path = Package.ToString();
+		UObject* Object = NewObject<UObject>(CreatePackage(*Path), Class, *FPackageName::GetShortName(Path), RF_Public | RF_Standalone);
+		FAssetRegistryModule::AssetCreated(Object);
+		Object->MarkPackageDirty();
+		Packages.Add(Object->GetOutermost());
+		return Object;
+	};
+	UObject* NeededCurve = Create(UCurveFloat::StaticClass(), Needed);
+	Create(UCurveFloat::StaticClass(), Late);
+	UPrimaryAssetLabel* UserLabel = CastChecked<UPrimaryAssetLabel>(Create(UPrimaryAssetLabel::StaticClass(), User));
+	UserLabel->ExplicitAssets.Add(TSoftObjectPtr<UObject> {NeededCurve});
+	UObjectLibrary* Library = CastChecked<UObjectLibrary>(Create(UObjectLibrary::StaticClass(), ReadOnlyUser));
+	Library->ObjectBaseClass = UCurveFloat::StaticClass();
+	Library->AddObject(Create(UCurveFloat::StaticClass(), ReadOnlyNeeded));
+	const auto SaveAndRead = [this, &FileOf](const TArray<UPackage*>& ToSave) {
+		if (!TestTrue(TEXT("saved"), UEditorLoadingAndSavingUtils::SavePackages(ToSave, false))) return false;
+
+		TArray<FString> Files;
+		for (const UPackage* Package : ToSave) Files.Add(FileOf(Package->GetFName()));
+		UPjcSubsystem::GetModuleAssetRegistry().Get().ScanFilesSynchronous(Files, true);
+		return true;
+	};
+	if (!SaveAndRead(Packages)) return false;
+
+	// saved last: a folder label lists what its folder holds at the save
+	Packages.Reset();
+	UPrimaryAssetLabel* FolderLabel = CastChecked<UPrimaryAssetLabel>(Create(UPrimaryAssetLabel::StaticClass(), Label));
+	FolderLabel->bLabelAssetsInMyDirectory = true;
+	if (!SaveAndRead(Packages)) return false;
+
+	IAssetRegistry& Registry = UPjcSubsystem::GetModuleAssetRegistry().Get();
+	const auto Find = [&Registry](const TArray<FName>& Names) {
+		TArray<FAssetData> Assets;
+		for (const FName Name : Names) Registry.GetAssetsByPackageName(Name, Assets);
+		return Assets;
+	};
+	TArray<FName> Referencers;
+	Registry.GetReferencers(Needed, Referencers);
+	if (!TestTrue(TEXT("the label and the user reference it"), Referencers.Contains(Label) && Referencers.Contains(User))) return false;
+
+	UObjectLibrary* Holder = NewObject<UObjectLibrary>(GetTransientPackage());
+	Holder->AddToRoot();
+	ON_SCOPE_EXIT {
+		Holder->RemoveFromRoot();
+	};
+	const TMap<FName, FPjcKept>& Kept = UPjcSubsystem::GetLastCleanupKept();
+
+	// the editor holds the user, only on disk it needs the other one
+	Holder->AddObject(UserLabel);
+	UPjcSubsystem::DeleteAssets(Find({User, Needed}), false, false);
+	TestTrue(TEXT("held asset stays"), Exists(User));
+	TestTrue(TEXT("what the held asset needs stays"), Exists(Needed));
+	TestTrue(TEXT("both with a reason"), Kept.Contains(User) && Kept.Contains(Needed));
+
+	// a stop after the last batch: nothing more is deleted, also when it could be by now
+	FPjcDeleteProgress StopProgress;
+	Holder->AddObject(FSoftObjectPath {Late.ToString() + TEXT(".C_Late")}.TryLoad());
+	StopProgress.OnBatch = [&StopProgress, Holder](int32, int32, const FString&) {
+		StopProgress.bStopRequested = true;
+		Holder->ClearLoaded();
+	};
+	UPjcSubsystem::DeleteAssets(Find({Late}), false, false, &StopProgress);
+	TestTrue(TEXT("nothing is deleted after a stop"), Exists(Late));
+	TestTrue(TEXT("stopped after the last batch"), StopProgress.bStopped);
+
+	// free again: both go, the label stays
+	Holder->ClearLoaded();
+	UPjcSubsystem::DeleteAssets(Find({User, Needed, Late}), false, false);
+	TestFalse(TEXT("free assets go"), Exists(User) || Exists(Needed) || Exists(Late));
+	TestTrue(TEXT("the folder label stays"), Exists(Label));
+
+	// a read-only file, no version control
+	FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FileOf(ReadOnlyUser), true);
+	UPjcSubsystem::DeleteAssets(Find({ReadOnlyUser, ReadOnlyNeeded}), false, false);
+	TestTrue(TEXT("read-only file stays"), Exists(ReadOnlyUser));
+	TestTrue(TEXT("what the read-only file needs stays"), Exists(ReadOnlyNeeded));
+	TestTrue(TEXT("both read-only assets with a reason"), Kept.Contains(ReadOnlyUser) && Kept.Contains(ReadOnlyNeeded));
+	TestEqual(TEXT("the reason names the file"), Kept.FindRef(ReadOnlyUser).GetLogText(), FString {TEXT("file is read-only")});
+	TestEqual(TEXT("force delete deletes none"), UPjcSubsystem::ForceDeleteAssets({ReadOnlyUser, ReadOnlyNeeded}), 0);
+	TestTrue(TEXT("both still on disk"), Exists(ReadOnlyUser) && Exists(ReadOnlyNeeded));
+
+	FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FileOf(ReadOnlyUser), false);
+	UPjcSubsystem::DeleteAssets(Find({ReadOnlyUser, ReadOnlyNeeded}), false, false);
+	TestFalse(TEXT("writable files go"), Exists(ReadOnlyUser) || Exists(ReadOnlyNeeded));
+	return true;
+}
+
+// a batch ends at its size on disk and when little memory is free, a circle stays in one batch
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPjcTestBatchLimits, "ProjectCleaner.Unused.BatchLimits", PJC_TEST_FLAGS)
+
+bool FPjcTestBatchLimits::RunTest(const FString& Parameters) {
+	if (!FPjcTestFixture::IsTestHost()) {
+		AddInfo(TEXT("Skipped, deletes test assets, runs only in test host projects"));
+		return true;
+	}
+
+	const FString Root = TEXT("/Game/PjcBatchLimits");
+	IConsoleVariable* MaxSize = IConsoleManager::Get().FindConsoleVariable(TEXT("ProjectCleaner.BatchMaxSize"));
+	IConsoleVariable* MinFree = IConsoleManager::Get().FindConsoleVariable(TEXT("ProjectCleaner.MinFreeMemory"));
+	if (!TestTrue(TEXT("console variables found"), MaxSize && MinFree)) return false;
+	const int32 MaxSizeBefore = MaxSize->GetInt();
+	const int32 MinFreeBefore = MinFree->GetInt();
+	ON_SCOPE_EXIT {
+		MaxSize->Set(MaxSizeBefore);
+		MinFree->Set(MinFreeBefore);
+		FPjcTestFixture::DeleteTestFolder(Root);
+	};
+
+	// @return the size of each batch
+	const auto Delete = [this, &Root](const TCHAR* Folder, const int32 Num, const bool bCircle) {
+		TArray<UPackage*> Packages;
+		TArray<UObjectLibrary*> Libraries;
+		for (int32 Index = 0; Index < Num; ++Index) {
+			const FString Name = FString::Printf(TEXT("OL_%s_%02d"), Folder, Index);
+			UPackage* Package = CreatePackage(*(Root / Folder / Name));
+			UObjectLibrary* Library = NewObject<UObjectLibrary>(Package, *Name, RF_Public | RF_Standalone);
+			FAssetRegistryModule::AssetCreated(Library);
+			Library->MarkPackageDirty();
+			Libraries.Add(Library);
+			Packages.Add(Package);
+		}
+		for (int32 Index = 0; bCircle && Index < Num; ++Index) Libraries[Index]->AddObject(Libraries[(Index + 1) % Num]);
+		TestTrue(TEXT("saved"), UEditorLoadingAndSavingUtils::SavePackages(Packages, false));
+		TArray<FString> Files;
+		TArray<FAssetData> Assets;
+		for (const UPackage* Package : Packages) {
+			const FString File = FPackageName::LongPackageNameToFilename(Package->GetName(), FPackageName::GetAssetPackageExtension());
+			Files.Add(FPaths::ConvertRelativePathToFull(File));
+		}
+		IAssetRegistry& Registry = UPjcSubsystem::GetModuleAssetRegistry().Get();
+		Registry.ScanFilesSynchronous(Files, true);
+		Registry.GetAssetsByPath(FName {*(Root / Folder)}, Assets);
+		TestEqual(TEXT("assets"), Assets.Num(), Num);
+
+		TArray<int32> Sizes;
+		int32 NumBefore = 0;
+		FPjcDeleteProgress Progress;
+		Progress.OnLoad = [](int32, int32, const FString&) {};
+		Progress.OnBatch = [&Sizes, &NumBefore](const int32 NumTried, int32, const FString&) {
+			Sizes.Add(NumTried - NumBefore);
+			NumBefore = NumTried;
+		};
+		UPjcSubsystem::DeleteAssets(Assets, false, false, &Progress);
+		for (const auto& Asset : Assets) {
+			TestFalse(*(Asset.AssetName.ToString() + TEXT(" gone")), FPackageName::DoesPackageExist(Asset.PackageName.ToString()));
+		}
+		return Sizes;
+	};
+
+	TestEqual(TEXT("small assets in one batch"), Delete(TEXT("Small"), 23, false), TArray<int32> {23});
+	MaxSize->Set(0);
+	TestEqual(TEXT("large assets in batches of 10"), Delete(TEXT("Large"), 23, false), TArray<int32> {10, 10, 3});
+	MaxSize->Set(MaxSizeBefore);
+	MinFree->Set(MAX_int32);
+	TestEqual(TEXT("little memory: what the first load step took"), Delete(TEXT("Low"), 12, false), TArray<int32> {5, 5, 2});
+	TestEqual(TEXT("a circle stays together"), Delete(TEXT("Circle"), 12, true), TArray<int32> {12});
 	return true;
 }
 

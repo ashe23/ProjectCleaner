@@ -50,6 +50,8 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Editor.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformMemory.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/Paths.h"
 #include "Misc/PackageName.h"
 #include "UObject/ObjectRedirector.h"
@@ -1224,17 +1226,18 @@ FString UPjcSubsystem::GetAssetHolder(const FAssetData& InAsset) {
 int32 UPjcSubsystem::ForceDeleteAssets(const TArray<FName>& PackagesIn) {
 	if (PackagesIn.Num() == 0 || !PrepareDelete()) return 0;
 
-	// force delete cannot pass revision control either: those stay kept with their reason
+	// force delete cannot pass revision control or a read-only file either: those stay kept with their reason
 	TMap<FName, FPjcKept> Blocked;
 	GetRevisionControlBlocks(PackagesIn, Blocked);
 	TArray<FName> Packages;
 	for (const FName Package : PackagesIn) {
 		// the last delete kept it for revision control, also when only a blocked asset uses it
 		const FPjcKept* Before = LastCleanupKept.Find(Package);
-		if (Before && Before->IsVersionControl()) continue;
+		if (Before && (Before->IsVersionControl() || Before->IsReadOnly())) continue;
 
 		if (const FPjcKept* Why = Blocked.Find(Package)) {
-			UE_LOG(LogProjectCleaner, Warning, TEXT("Force delete failed, revision control: %s (%s)"), *Package.ToString(), *Why->GetLogText());
+			const TCHAR* What = Why->IsReadOnly() ? TEXT("read-only") : TEXT("revision control");
+			UE_LOG(LogProjectCleaner, Warning, TEXT("Force delete failed, %s: %s (%s)"), What, *Package.ToString(), *Why->GetLogText());
 			LastCleanupKept.Add(Package, *Why);
 			continue;
 		}
@@ -3110,7 +3113,10 @@ bool UPjcSubsystem::DeleteAssets(
 	// closing the asset editors can save assets: a new reference in them is not in the given list
 	const int32 NumSavesBefore = NumSaves;
 	if (!PrepareDelete()) return false;
-	if (Assets.Num() == 0) return true;
+	if (Assets.Num() == 0) {
+		if (Progress) Progress->bStarted = true;
+		return true;
+	}
 	if (!IsRunningCommandlet() && NumSaves != NumSavesBefore) {
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Assets were saved before the delete. Nothing was deleted, scan again"));
 		if (bShowEditorNotification) {
@@ -3119,6 +3125,7 @@ bool UPjcSubsystem::DeleteAssets(
 		return false;
 	}
 
+	if (Progress) Progress->bStarted = true;
 	TArray<FAssetData> AssetsUnused = Assets;
 
 	// asset delete handlers (e.g. RigVM) create it on first use, building it while assets are half deleted asserts (UE 5.4)
@@ -3126,7 +3133,8 @@ bool UPjcSubsystem::DeleteAssets(
 
 	LastCleanupKept.Reset();
 
-	// the engine refuses a whole batch, with a message box, when revision control blocks one asset in it
+	// the engine refuses a whole batch, with a message box, when revision control blocks one asset in it. A read-only file
+	// stays when the user says so there, but what it uses is gone by then
 	TArray<FName> PackagesAll;
 	for (const auto& Asset : AssetsUnused) {
 		PackagesAll.AddUnique(Asset.PackageName);
@@ -3145,7 +3153,8 @@ bool UPjcSubsystem::DeleteAssets(
 			for (const FName Dependency : Dependencies) {
 				if (!InSet.Contains(Dependency) || Blocked.Contains(Dependency)) continue;
 
-				Blocked.Add(Dependency, FPjcKept {EPjcKeptCause::UsedByBlocked, Current.ToString()});
+				const bool bReadOnly = Blocked[Current].IsReadOnly();
+				Blocked.Add(Dependency, FPjcKept {bReadOnly ? EPjcKeptCause::UsedByReadOnly : EPjcKeptCause::UsedByBlocked, Current.ToString()});
 				Stack.Add(Dependency);
 			}
 		}
@@ -3153,7 +3162,8 @@ bool UPjcSubsystem::DeleteAssets(
 			return Blocked.Contains(Asset.PackageName);
 		});
 		for (const auto& Pair : Blocked) {
-			UE_LOG(LogProjectCleaner, Warning, TEXT("Delete failed, revision control: %s (%s)"), *Pair.Key.ToString(), *Pair.Value.GetLogText());
+			const TCHAR* What = Pair.Value.IsReadOnly() ? TEXT("read-only") : TEXT("revision control");
+			UE_LOG(LogProjectCleaner, Warning, TEXT("Delete failed, %s: %s (%s)"), What, *Pair.Key.ToString(), *Pair.Value.GetLogText());
 			LastCleanupKept.Add(Pair.Key, Pair.Value);
 		}
 	}
@@ -3214,7 +3224,7 @@ bool UPjcSubsystem::DeleteAssets(
 
 	while (AssetsUnused.Num() > 0) {
 		const int32 NumTriedBefore = NumAssetsTotal - AssetsUnused.Num();
-		BucketFill(AssetsUnused, Bucket, BucketSize);
+		const bool bCanSplit = BucketFill(AssetsUnused, Bucket, BucketSize);
 
 		if (Bucket.Num() == 0) {
 			break;
@@ -3227,7 +3237,10 @@ bool UPjcSubsystem::DeleteAssets(
 				return !Progress->bStopRequested;
 			};
 		}
-		const bool bPrepared = BucketPrepare(Bucket, LoadedAssets, bLoadCanceled, OnLoad);
+		TArray<FAssetData> Rest;
+		const bool bPrepared = BucketPrepare(Bucket, bCanSplit, Rest, LoadedAssets, bLoadCanceled, OnLoad);
+		// first in the next batch: what references them went before them
+		AssetsUnused.Insert(Rest, 0);
 		if (bLoadCanceled && Progress && Progress->bStopRequested) {
 			// a stop, no error: nothing of this batch was deleted
 			bLoadCanceled = false;
@@ -3293,8 +3306,13 @@ bool UPjcSubsystem::DeleteAssets(
 		ObjectTools::CleanupAfterSuccessfulDelete(AssetPackages);
 	}
 
-	DeleteAssetsReferencedByFolderLabels(AssetsDone);
-	DeleteAssetsHeldByEachOther(AssetsDone);
+	// what the batches left can go now that the others are gone. A stop is a stop here too
+	const auto IsStopped = [Progress, bLoadCanceled]() {
+		if (Progress && Progress->OnLeft) Progress->OnLeft();
+		return bLoadCanceled || (Progress && Progress->bStopRequested);
+	};
+	if (!IsStopped()) DeleteAssetsReferencedByFolderLabels(AssetsDone);
+	if (!IsStopped()) DeleteAssetsHeldByEachOther(AssetsDone, Progress);
 
 	ShaderCompilationEnable();
 
@@ -3330,8 +3348,15 @@ bool UPjcSubsystem::DeleteAssets(
 	TMap<FString, FString> Holders;
 	TArray<UObject*> HeldByEachOther = AssetsRemaining;
 	RemoveAssetsHeldOutside(HeldByEachOther, &Holders);
+	const bool bStopped = Progress && Progress->bStopRequested;
+	if (bStopped && AssetsRemaining.Num() > 0) Progress->bStopped = true;
 	for (const UObject* Asset : AssetsRemaining) {
 		const FString* Holder = Holders.Find(Asset->GetPathName());
+		// after a stop, what nothing holds in memory was not tried to the end
+		if (bStopped && !Holder) {
+			LastCleanupKept.Add(Asset->GetOutermost()->GetFName(), FPjcKept {EPjcKeptCause::NotTried});
+			continue;
+		}
 		const FPjcKept HeldBy = Holder ? FPjcKept {EPjcKeptCause::InMemory, *Holder} : GetKeptReason(Asset->GetOutermost()->GetFName());
 		// the line CI scripts and polygon read: keep its start as it is
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Delete failed, still referenced: %s (%s)"), *Asset->GetPathName(), *HeldBy.GetLogText());
@@ -3966,9 +3991,8 @@ namespace
 
 void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap<FName, FPjcKept>& OutBlocked, const bool bForSave) {
 	OutBlocked.Reset();
-	if (Packages.Num() == 0 || !PjcRevisionControlReady()) return;
-
-	ISourceControlProvider& Provider = ISourceControlModule::Get().GetProvider();
+	const bool bReady = PjcRevisionControlReady();
+	if (Packages.Num() == 0 || (bForSave && !bReady)) return;
 
 	TArray<FString> Files;
 	TMap<FString, FName> PackageByFile;
@@ -3985,14 +4009,17 @@ void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap
 
 	// the same test the engine runs before each delete, in one request
 	TArray<FSourceControlStateRef> States;
-	Provider.GetState(Files, States, EStateCacheUsage::ForceUpdate);
+	if (bReady) ISourceControlModule::Get().GetProvider().GetState(Files, States, EStateCacheUsage::ForceUpdate);
+	TSet<FString> Controlled;
 	for (const FSourceControlStateRef& State : States) {
 		// the engine's own tests (FSourceControlModule::OnAssetsCanDelete, the checkout before a save), so every provider is covered
 		if (!State->IsSourceControlled()) continue;
-		if (bForSave ? State->CanEdit() || State->CanCheckout() : State->CanDelete()) continue;
 
 		FString Filename = State->GetFilename();
 		FPaths::NormalizeFilename(Filename);
+		Controlled.Add(Filename);
+		if (bForSave ? State->CanEdit() || State->CanCheckout() : State->CanDelete()) continue;
+
 		const FName* Package = PackageByFile.Find(Filename);
 		if (!Package) continue;
 
@@ -4002,6 +4029,13 @@ void UPjcSubsystem::GetRevisionControlBlocks(const TArray<FName>& Packages, TMap
 		}
 		else {
 			OutBlocked.Add(*Package, FPjcKept {State->IsCurrent() ? EPjcKeptCause::Blocked : EPjcKeptCause::NotLatest});
+		}
+	}
+	if (bForSave) return;
+
+	for (const auto& Pair : PackageByFile) {
+		if (!Controlled.Contains(Pair.Key) && IFileManager::Get().IsReadOnly(*Pair.Key)) {
+			OutBlocked.Add(Pair.Value, FPjcKept {EPjcKeptCause::ReadOnly});
 		}
 	}
 }
@@ -5428,7 +5462,29 @@ FPropertyEditorModule& UPjcSubsystem::GetModulePropertyEditor() {
 	return FModuleManager::LoadModuleChecked<FPropertyEditorModule>(PjcConstants::ModulePropertyEditor);
 }
 
-void UPjcSubsystem::BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize) {
+// The assets of a batch are in memory together
+static TAutoConsoleVariable<int32> CVarPjcBatchMaxSize(
+	TEXT("ProjectCleaner.BatchMaxSize"),
+	500,
+	TEXT("A delete batch ends at this size of its assets on disk, in MB"),
+	ECVF_Default
+);
+static TAutoConsoleVariable<int32> CVarPjcMinFreeMemory(
+	TEXT("ProjectCleaner.MinFreeMemory"),
+	0,
+	TEXT("A delete batch loads no more assets when less memory is free, in MB. 0: a tenth of the memory, 2 to 8 GB"),
+	ECVF_Default
+);
+
+static bool IsMemoryLow() {
+	constexpr uint64 Megabyte = 1024 * 1024;
+	const FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
+	const int32 Wanted = CVarPjcMinFreeMemory.GetValueOnGameThread();
+	const uint64 MinFree = Wanted > 0 ? Wanted * Megabyte : FMath::Clamp<uint64>(Stats.TotalPhysical / 10, 2048 * Megabyte, 8192 * Megabyte);
+	return Stats.AvailablePhysical < MinFree;
+}
+
+bool UPjcSubsystem::BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize) {
 	// only a referencer that is still on the list matters here. Others (a folder label, a kept asset) never go
 	TSet<FName> Waiting;
 	for (const auto& Asset : AssetsUnused) {
@@ -5438,7 +5494,11 @@ void UPjcSubsystem::BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetDa
 	// Searching Root assets (assets without such referencers)
 	int32 Index = 0;
 	TArray<FName> Refs;
-	while (Bucket.Num() < BucketSize && AssetsUnused.IsValidIndex(Index)) {
+	// very small batches are slow: the engine checks the memory after each
+	constexpr int32 NumMin = 10;
+	const int64 SizeMax = static_cast<int64>(CVarPjcBatchMaxSize.GetValueOnGameThread()) * 1024 * 1024;
+	int64 Size = 0;
+	while (Bucket.Num() < BucketSize && (Bucket.Num() < NumMin || Size < SizeMax) && AssetsUnused.IsValidIndex(Index)) {
 		const FAssetData CurrentAsset = AssetsUnused[Index];
 		GetModuleAssetRegistry().Get().GetReferencers(CurrentAsset.PackageName, Refs);
 		PjcShim::RemoveAllSwapArray(Refs, [&](const FName& Ref) {
@@ -5448,6 +5508,10 @@ void UPjcSubsystem::BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetDa
 
 		if (Refs.Num() == 0) {
 			Bucket.AddUnique(CurrentAsset);
+			FString Filename;
+			if (PjcShim::DoesPackageExist(CurrentAsset.PackageName.ToString(), &Filename)) {
+				Size += FMath::Max<int64>(0, IFileManager::Get().FileSize(*Filename));
+			}
 			Waiting.Remove(CurrentAsset.PackageName);
 			AssetsUnused.RemoveAt(Index);
 		}
@@ -5459,12 +5523,12 @@ void UPjcSubsystem::BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetDa
 	}
 
 	if (Bucket.Num() > 0) {
-		return;
+		return true;
 	}
 
 	// if root assets not found, we are deleting assets single by finding its referencers
 	if (AssetsUnused.Num() == 0) {
-		return;
+		return true;
 	}
 
 	TArray<FAssetData> Stack;
@@ -5502,6 +5566,7 @@ void UPjcSubsystem::BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetDa
 
 		Refs.Reset();
 	}
+	return false;
 }
 
 int32 UPjcSubsystem::DeleteAssetsReferencedByFolderLabels(const TArray<FAssetData>& Assets) {
@@ -5568,8 +5633,17 @@ int32 UPjcSubsystem::DeleteAssetsReferencedByFolderLabels(const TArray<FAssetDat
 	// editor systems drop their references first, same as engine delete: the blueprint menu holds every loaded blueprint
 	FEditorDelegates::OnAssetsPreDelete.Broadcast(LoadedAssets);
 
-	// same for references in memory: something live outside this set uses the asset, keep it
-	RemoveAssetsHeldOutside(LoadedAssets);
+	// something live outside this set uses the asset, keep it. One that stays (or did not load) keeps what it references on
+	// disk too: repeat both until nothing changes
+	const auto CanIgnore = [&IsFolderLabel](const FName Referencer) {
+		return !PathIsInsideProject(Referencer.ToString()) || IsFolderLabel(Referencer);
+	};
+	int32 NumBefore = 0;
+	do {
+		NumBefore = LoadedAssets.Num();
+		RemoveAssetsHeldOutside(LoadedAssets);
+		RemoveAssetsHeldOnDisk(LoadedAssets, CanIgnore);
+	} while (LoadedAssets.Num() > 0 && LoadedAssets.Num() < NumBefore);
 
 	if (LoadedAssets.Num() == 0) return 0;
 
@@ -5639,7 +5713,7 @@ void UPjcSubsystem::GetExternalActorsDependencies(TSet<FName>& OutPackages, TMap
 #endif
 }
 
-int32 UPjcSubsystem::DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Assets) {
+int32 UPjcSubsystem::DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Assets, FPjcDeleteProgress* Progress) {
 	// unused assets can hold each other in memory without registry knowing (e.g. montage and its sequence through
 	// notifies), deleting them one by one never works and engine deletes all or nothing: delete those together
 	TArray<FString> ObjectPaths;
@@ -5660,10 +5734,26 @@ int32 UPjcSubsystem::DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Asset
 	RemoveAssetsHeldOutside(LoadedAssets);
 	if (LoadedAssets.Num() == 0) return 0;
 
-	// groups of assets referencing each other, so one asset engine refuses does not block all others
-	TMap<FName, UObject*> ByPackage;
+	// groups of assets referencing each other, so one asset engine refuses does not block all others. A deleted group can
+	// take objects of the next ones with it
+	TMap<FName, TWeakObjectPtr<UObject>> ByPackage;
 	for (UObject* Asset : LoadedAssets) {
 		ByPackage.Add(Asset->GetOutermost()->GetFName(), Asset);
+	}
+	// the registry does not know the references in memory
+	TMap<FName, TSet<FName>> LinksInMemory;
+	for (UObject* Asset : LoadedAssets) {
+		const FName Package = Asset->GetOutermost()->GetFName();
+		TArray<UObject*> Own;
+		GetObjectsWithOuter(Asset->GetOutermost(), Own);
+		const TSet<UObject*> OwnSet {Own};
+		for (const UObject* Holder : PjcShim::GetDeleteBlockers(Own, &OwnSet)) {
+			const FName Other = IsValid(Holder) ? Holder->GetOutermost()->GetFName() : NAME_None;
+			if (Other == Package || !ByPackage.Contains(Other)) continue;
+
+			LinksInMemory.FindOrAdd(Package).Add(Other);
+			LinksInMemory.FindOrAdd(Other).Add(Package);
+		}
 	}
 
 	int32 NumDeleted = 0;
@@ -5671,18 +5761,22 @@ int32 UPjcSubsystem::DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Asset
 	for (const auto& Pair : ByPackage) {
 		if (Visited.Contains(Pair.Key)) continue;
 
+		if (Progress && Progress->OnLeft) Progress->OnLeft();
+		if (Progress && Progress->bStopRequested) break;
+
 		TArray<UObject*> Group;
 		TArray<FName> Stack {Pair.Key};
 		Visited.Add(Pair.Key);
 		while (Stack.Num() > 0) {
 			const FName Current = PjcShim::PopArray(Stack);
-			Group.Add(ByPackage[Current]);
+			if (UObject* Asset = ByPackage[Current].Get()) Group.Add(Asset);
 
 			TArray<FName> Linked;
 			GetModuleAssetRegistry().Get().GetDependencies(Current, Linked);
 			TArray<FName> Referencers;
 			GetModuleAssetRegistry().Get().GetReferencers(Current, Referencers);
 			Linked.Append(Referencers);
+			if (const TSet<FName>* InMemory = LinksInMemory.Find(Current)) Linked.Append(InMemory->Array());
 
 			for (const auto& Other : Linked) {
 				if (ByPackage.Contains(Other) && !Visited.Contains(Other)) {
@@ -5691,6 +5785,8 @@ int32 UPjcSubsystem::DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Asset
 				}
 			}
 		}
+
+		if (Group.Num() == 0) continue;
 
 		// regular delete, all or none: a kept asset that references one of them on disk keeps them all
 		TArray<UObject*> Free = Group;
@@ -5791,7 +5887,9 @@ bool UPjcSubsystem::FolderLabelIsPackaged(const UPrimaryAssetLabel& Label) {
 }
 
 bool UPjcSubsystem::BucketPrepare(
-	const TArray<FAssetData>& Bucket,
+	TArray<FAssetData>& Bucket,
+	const bool bCanSplit,
+	TArray<FAssetData>& OutRest,
 	TArray<UObject*>& LoadedAssets,
 	bool& bOutCanceled,
 	const TFunction<bool(int32 NumLoaded, const FString& Current)>& OnLoad
@@ -5799,39 +5897,55 @@ bool UPjcSubsystem::BucketPrepare(
 	bOutCanceled = false;
 	TArray<FString> ObjectPaths;
 	ObjectPaths.Reserve(Bucket.Num());
+	// where each path is in the batch
+	TArray<int32> Places;
 
-	for (const auto& Asset : Bucket) {
+	for (int32 Place = 0; Place < Bucket.Num(); ++Place) {
+		const FAssetData& Asset = Bucket[Place];
 		// package could be gone already, deleted together with assets of previous bucket
 		if (!FPackageName::DoesPackageExist(Asset.PackageName.ToString())) continue;
 
-		const FString ObjectPath = PjcShim::GetObjectPathString(Asset);
-		ObjectPaths.Add(ObjectPath);
-
-		// the engine (UE 5.8) loads each asset by its package name too, which fails when the asset is named unlike its
-		// package (Line271_1 holds Line271): loaded first by object path, the engine takes it as it is
-		if (Asset.AssetName.ToString() != FPackageName::GetShortName(Asset.PackageName)) {
-			LoadObject<UObject>(nullptr, *ObjectPath, nullptr, LOAD_NoRedirects);
-		}
+		ObjectPaths.Add(PjcShim::GetObjectPathString(Asset));
+		Places.Add(Place);
 	}
 
 	if (ObjectPaths.Num() == 0) return true;
 
+	// the engine (UE 5.8) loads each asset by its package name too, which fails when the asset is named unlike its
+	// package (Line271_1 holds Line271): loaded first by object path, the engine takes it as it is
+	const auto LoadNamedOther = [](const TArray<FString>& Paths) {
+		for (const auto& Path : Paths) {
+			if (FPackageName::ObjectPathToObjectName(Path) == FPackageName::GetShortName(FPackageName::ObjectPathToPackageName(Path))) continue;
+
+			LoadObject<UObject>(nullptr, *Path, nullptr, LOAD_NoRedirects);
+		}
+	};
+
 	// unused redirector must delete itself, following it would load (and delete) its target
 	bool bLoaded = true;
-	if (OnLoad) {
-		// a few at a time, so the window follows
+	if (OnLoad || IsRunningCommandlet()) {
+		// a few at a time: the window follows, and the free memory is known before the next ones
 		constexpr int32 NumAtOnce = 5;
 		for (int32 Start = 0; Start < ObjectPaths.Num(); Start += NumAtOnce) {
 			const int32 Num = FMath::Min(NumAtOnce, ObjectPaths.Num() - Start);
 			const TArray<FString> Part {ObjectPaths.GetData() + Start, Num};
 			TArray<UObject*> LoadedPart;
+			LoadNamedOther(Part);
 			bLoaded &= PjcShim::LoadAssetsIfNeeded(Part, LoadedPart, false, false, &bOutCanceled);
 			LoadedAssets.Append(LoadedPart);
-			if (!OnLoad(Start + Num, FPackageName::ObjectPathToObjectName(Part.Last()))) bOutCanceled = true;
+			if (OnLoad && !OnLoad(Start + Num, FPackageName::ObjectPathToObjectName(Part.Last()))) bOutCanceled = true;
 			if (bOutCanceled) return false;
+
+			const int32 Next = Start + Num;
+			if (bCanSplit && Next < ObjectPaths.Num() && IsMemoryLow()) {
+				OutRest.Append(Bucket.GetData() + Places[Next], Bucket.Num() - Places[Next]);
+				Bucket.SetNum(Places[Next]);
+				break;
+			}
 		}
 	}
 	else {
+		LoadNamedOther(ObjectPaths);
 		bLoaded = PjcShim::LoadAssetsIfNeeded(ObjectPaths, LoadedAssets, false, false, &bOutCanceled);
 	}
 
@@ -5846,7 +5960,7 @@ bool UPjcSubsystem::BucketPrepare(
 	return bLoaded;
 }
 
-void UPjcSubsystem::RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets) {
+void UPjcSubsystem::RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets, const TFunction<bool(FName)>& CanIgnore) {
 	TSet<FName> Packages;
 	for (const UObject* Asset : Assets) {
 		Packages.Add(Asset->GetOutermost()->GetFName());
@@ -5860,8 +5974,8 @@ void UPjcSubsystem::RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets) {
 			const FName Package = Assets[Index]->GetOutermost()->GetFName();
 			TArray<FName> Referencers;
 			GetModuleAssetRegistry().Get().GetReferencers(Package, Referencers);
-			const bool bHeld = Referencers.ContainsByPredicate([&Packages, Package](const FName Referencer) {
-				return Referencer != Package && !Packages.Contains(Referencer);
+			const bool bHeld = Referencers.ContainsByPredicate([&Packages, &CanIgnore, Package](const FName Referencer) {
+				return Referencer != Package && !Packages.Contains(Referencer) && !(CanIgnore && CanIgnore(Referencer));
 			});
 			if (!bHeld) continue;
 
