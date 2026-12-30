@@ -123,6 +123,9 @@ void SPjcScanBar::Construct(const FArguments& InArgs) {
 				// the result of the last Clean project, its window opens again
 				SNew(SButton)
 				.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
+#if ENGINE_MAJOR_VERSION < 5
+				.ForegroundColor(FSlateColor::UseForeground())
+#endif
 				.ContentPadding(FMargin {4.0f, 2.0f})
 				.Cursor(EMouseCursor::Hand)
 				.ToolTip(PjcWidgets::MakeToolTip(

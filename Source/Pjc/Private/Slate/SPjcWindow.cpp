@@ -291,6 +291,9 @@ TSharedRef<SWidget> SPjcWindow::MakeFold(const FString& Text, const FString& Sid
 		[
 			SNew(SButton)
 			.ButtonStyle(&PjcShim::GetStyle().GetWidgetStyle<FButtonStyle>(TEXT("NoBorder")))
+#if ENGINE_MAJOR_VERSION < 5
+			.ForegroundColor(FSlateColor::UseForeground())
+#endif
 			.ContentPadding(FMargin {0.0f, 3.0f})
 			.Cursor(EMouseCursor::Hand)
 			.OnClicked_Lambda([Open]() {
