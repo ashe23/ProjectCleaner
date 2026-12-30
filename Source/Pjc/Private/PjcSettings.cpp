@@ -63,6 +63,16 @@ TArray<FString> UPjcScanSettings::GetEditorClassPaths() {
 	  TEXT("/Script/LevelSnapshots.LevelSnapshot"),
 	  TEXT("/Script/LevelSnapshotFilters.LevelSnapshotBlueprintFilter"),
 	  TEXT("/Script/RemoteControl.RemoteControlPreset"),
+	  // MetaHuman sources: nothing references them, and a character cannot be edited without them
+	  TEXT("/Script/MetaHumanCharacter.MetaHumanCharacter"),
+	  TEXT("/Script/MetaHumanCharacterPalette.MetaHumanCharacterPalette"),
+	  TEXT("/Script/MetaHumanIdentity.MetaHumanIdentity"),
+	  TEXT("/Script/MetaHumanPerformance.MetaHumanPerformance"),
+	  TEXT("/Script/MetaHumanCaptureSource.MetaHumanCaptureSource"),
+	  TEXT("/Script/MetaHumanCaptureSource.MetaHumanCaptureSourceSync"),
+	  TEXT("/Script/MetaHumanFaceAnimationSolver.MetaHumanFaceAnimationSolver"),
+	  TEXT("/Script/MetaHumanFaceContourTracker.MetaHumanFaceContourTrackerAsset"),
+	  TEXT("/Script/MetaHumanFaceFittingSolver.MetaHumanFaceFittingSolver"),
 	};
 }
 

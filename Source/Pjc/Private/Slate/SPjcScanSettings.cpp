@@ -261,8 +261,8 @@ void SPjcScanSettings::Rebuild() {
 			TEXT("Editor assets"),
 			Roots(EPjcUsageReason::Editor),
 			TEXT("editor assets"),
-			TEXT("Editor utilities, validators, scriptable tools and tool data (bookmarks, presets, poses) count as used. ")
-				TEXT("They show as Editor only.")
+			TEXT("Editor utilities, validators, scriptable tools, tool data (bookmarks, presets, poses) and MetaHuman sources ")
+				TEXT("count as used. They show as Editor only.")
 		)
 	];
 	Rules->AddSlot().AutoHeight()
