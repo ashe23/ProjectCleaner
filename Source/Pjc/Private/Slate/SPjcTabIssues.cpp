@@ -1533,19 +1533,19 @@ void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 			View.Parts.Add({SPjcWindow::MakeFold(Label, FString {}, Users, bShowUsers)});
 		}
 		if (Num > 0) {
-			TArray<FPjcWindowRow> Rows;
+			TArray<FPjcWindowRow> DeletedRows;
 			for (const int32 Index : Plan.Delete) {
 				FPjcWindowRow Row = RedirectorRow(Index);
 				if (Redirectors[Index].State == EPjcRedirectorState::NamedInFiles) Row.Detail = Redirectors[Index].KeptBy;
-				Rows.Add(MoveTemp(Row));
+				DeletedRows.Add(MoveTemp(Row));
 			}
 			const FString Label = PjcFormat::Plural(Num, TEXT("redirector")) + (Num == 1 ? TEXT(" is deleted") : TEXT(" are deleted"));
 			const TCHAR* NotUsed = Num == 1 ? TEXT("nothing uses it") : TEXT("nothing uses them");
 			const FString Side = Plan.Users.Num() == 0 && Plan.NumNamed == 0 ? NotUsed : TEXT("");
-			View.Parts.Add({SPjcWindow::MakeFold(Label, Side, SNew(SPjcRowList).Rows(Rows), bShowDeleted)});
+			View.Parts.Add({SPjcWindow::MakeFold(Label, Side, SNew(SPjcRowList).Rows(DeletedRows), bShowDeleted)});
 		}
 		if (Plan.Kept.Num() > 0) {
-			TArray<FPjcWindowRow> Rows;
+			TArray<FPjcWindowRow> KeptRows;
 			for (const int32 Index : Plan.Kept) {
 				const FPjcRedirectorInfo& Info = Redirectors[Index];
 				FPjcWindowRow Row = RedirectorRow(Index);
@@ -1562,11 +1562,11 @@ void SPjcTabIssues::FixRedirectors(const TArray<int32>& Indices) {
 						SPjcWindow::Cancel();
 					};
 				}
-				Rows.Add(MoveTemp(Row));
+				KeptRows.Add(MoveTemp(Row));
 			}
-			const FString Label = PjcFormat::Plural(Rows.Num(), TEXT("redirector")) + (Rows.Num() == 1 ? TEXT(" stays") : TEXT(" stay"));
+			const FString Label = PjcFormat::Plural(KeptRows.Num(), TEXT("redirector")) + (KeptRows.Num() == 1 ? TEXT(" stays") : TEXT(" stay"));
 			View.Parts.Add({PjcWidgets::MakeCardTitle(Label)});
-			View.Parts.Add({SNew(SPjcRowList).Rows(Rows), true});
+			View.Parts.Add({SNew(SPjcRowList).Rows(KeptRows), true});
 		}
 
 		if (Plan.NumNamed > 0) {
