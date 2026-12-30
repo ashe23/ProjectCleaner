@@ -2147,15 +2147,14 @@ void SPjcTabIssues::DeleteRows(const TArray<FRowPtr>& InRows) {
 	}
 	if (Paths.Num() == 0) return;
 
+	// the editor does not report changed packaging settings or files on disk: the newest results say what may go
 	const bool bOutdated = SPjcScanBar::NeedsRescan();
-	if (!PjcActions::ResultsAreCurrent()) return;
+	if (!PjcActions::ResultsAreCurrent() || (!bOutdated && !SPjcScanBar::ScanProject())) return;
 
-	if (bOutdated) {
-		const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
-		Paths.RemoveAll([&Result](const FString& Path) {
-			return !Result.FilesExternal.Contains(Path) && !Result.FilesCorrupted.Contains(Path) && !Result.FoldersEmpty.Contains(Path);
-		});
-	}
+	const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
+	Paths.RemoveAll([&Result](const FString& Path) {
+		return !Result.FilesExternal.Contains(Path) && !Result.FilesCorrupted.Contains(Path) && !Result.FoldersEmpty.Contains(Path);
+	});
 	if (Paths.Num() == 0 || !SPjcDeleteDialog::ConfirmFiles(Paths, bFolders)) return;
 
 	TMap<FString, FPjcKept> Kept;

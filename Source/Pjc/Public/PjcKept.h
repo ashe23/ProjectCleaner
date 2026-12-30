@@ -21,6 +21,8 @@ enum class EPjcKeptCause : uint8
 	// an object of the editor holds it
 	InMemory,
 	LoadFailed,
+	// a part of the editor does not allow it, for example a lock of multi-user editing
+	Refused,
 	// a file or a folder: another program holds it
 	FileInUse,
 	// the delete ended before it

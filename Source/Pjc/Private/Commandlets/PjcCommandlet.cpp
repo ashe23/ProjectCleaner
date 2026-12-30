@@ -184,8 +184,7 @@ int32 UPjcCommandlet::Main(const FString& Params) {
 	StatsPrint(StatsBefore);
 
 	if (bScanOnly) {
-		ReportWrite(TEXT("scanned"));
-		return 0;
+		return ReportWrite(TEXT("scanned")) ? 0 : 1;
 	}
 
 	bool bSuccess = true;
@@ -225,7 +224,7 @@ int32 UPjcCommandlet::Main(const FString& Params) {
 	}
 
 	// without a delete switch nothing was cleaned: the run only scanned (and fixed redirectors when asked)
-	ReportWrite(!bSuccess ? TEXT("failed") : (bDeletes ? TEXT("cleaned") : TEXT("scanned")));
+	bSuccess &= ReportWrite(!bSuccess ? TEXT("failed") : (bDeletes ? TEXT("cleaned") : TEXT("scanned")));
 
 	return bSuccess ? 0 : 1;
 }
@@ -237,35 +236,35 @@ void UPjcCommandlet::ParseCommandLinesArguments(const FString& Params) {
 	ParseCommandLine(*Params, Tokens, Switches, Parameters);
 
 	for (const auto& Switch : Switches) {
-		if (Switch.Equals(TEXT("scan_only"))) {
+		if (Switch.Equals(TEXT("scan_only"), ESearchCase::IgnoreCase)) {
 			bScanOnly = true;
 		}
 
-		if (Switch.Equals(TEXT("full_cleanup"))) {
+		if (Switch.Equals(TEXT("full_cleanup"), ESearchCase::IgnoreCase)) {
 			bFullCleanup = true;
 		}
 
-		if (Switch.Equals(TEXT("delete_assets_unused"))) {
+		if (Switch.Equals(TEXT("delete_assets_unused"), ESearchCase::IgnoreCase)) {
 			bDeleteAssetsUnused = true;
 		}
 
-		if (Switch.Equals(TEXT("delete_folders_empty"))) {
+		if (Switch.Equals(TEXT("delete_folders_empty"), ESearchCase::IgnoreCase)) {
 			bDeleteFoldersEmpty = true;
 		}
 
-		if (Switch.Equals(TEXT("delete_files_external"))) {
+		if (Switch.Equals(TEXT("delete_files_external"), ESearchCase::IgnoreCase)) {
 			bDeleteFilesExternal = true;
 		}
 
-		if (Switch.Equals(TEXT("delete_files_corrupted"))) {
+		if (Switch.Equals(TEXT("delete_files_corrupted"), ESearchCase::IgnoreCase)) {
 			bDeleteFilesCorrupted = true;
 		}
 
-		if (Switch.Equals(TEXT("fix_redirectors"))) {
+		if (Switch.Equals(TEXT("fix_redirectors"), ESearchCase::IgnoreCase)) {
 			bFixRedirectors = true;
 		}
 
-		if (Switch.Equals(TEXT("list"))) {
+		if (Switch.Equals(TEXT("list"), ESearchCase::IgnoreCase)) {
 			bList = true;
 		}
 	}
@@ -389,8 +388,8 @@ void UPjcCommandlet::ReportInit() {
 	Report->SetArrayField(TEXT("asset_manager_primary_assets"), JsonStrings(PrimaryAssets));
 }
 
-void UPjcCommandlet::ReportWrite(const FString& Result) const {
-	if (!Report.IsValid()) return;
+bool UPjcCommandlet::ReportWrite(const FString& Result) const {
+	if (!Report.IsValid()) return true;
 
 	Report->SetStringField(TEXT("result"), Result);
 
@@ -400,10 +399,10 @@ void UPjcCommandlet::ReportWrite(const FString& Result) const {
 
 	if (FFileHelper::SaveStringToFile(Json, *ReportPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) {
 		UE_LOG(LogProjectCleanerCLI, Display, TEXT("Report written to %s"), *ReportPath);
+		return true;
 	}
-	else {
-		UE_LOG(LogProjectCleanerCLI, Error, TEXT("Failed to write report to %s"), *ReportPath);
-	}
+	UE_LOG(LogProjectCleanerCLI, Error, TEXT("Failed to write report to %s"), *ReportPath);
+	return false;
 }
 
 void UPjcCommandlet::StatsPrint(const FCleanupStats& Stats) {

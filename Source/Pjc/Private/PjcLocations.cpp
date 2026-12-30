@@ -39,7 +39,7 @@ namespace
 			const FName Target {*PackageName};
 			if (Target == Self || Out->Num() >= PjcLocationsMaxPlaces) return;
 
-			const FString Key = PackageName + TEXT("|") + FString::Join(Parts, TEXT("|"));
+			const FString Key = PackageName + TEXT("|") + FString::Join(Parts, TEXT("|")) + TEXT("|") + Property;
 			if (Seen.Contains(Key)) return;
 
 			Seen.Add(Key);

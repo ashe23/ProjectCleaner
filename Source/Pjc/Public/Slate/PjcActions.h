@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 struct FPjcAssetUsage;
+struct FPjcScanResult;
 
 // Actions the Project Cleaner tools share
 namespace PjcActions
@@ -38,6 +39,9 @@ namespace PjcActions
 	// Mark unused: assets to review become unused, with the assets to review only they keep. After a dialog, saved to the
 	// project settings and the scan draft, then a scan. Nothing is deleted here: Clean project and the Assets tab do that
 	void MarkUnused(const TArray<FName>& Packages);
+
+	// Assets to review that only the given ones keep: no other asset to review leads to them. They become unused with them
+	int32 CountOnlyKeptBy(const FPjcScanResult& Result, const TArray<FName>& Packages);
 
 	// Takes the marks off (package names): after the scan they are to review again
 	void RemoveMarks(const TArray<FName>& Packages);

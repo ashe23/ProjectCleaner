@@ -109,7 +109,7 @@ void SPjcScanSettings::OnScanFinished() {
 	NumProjectPlugins = 0;
 	for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent()) {
 		const bool bOwn = Plugin->GetName().Equals(PjcConstants::ModulePjcName.ToString());
-		NumProjectPlugins += Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project && !bOwn ? 1 : 0;
+		NumProjectPlugins += UPjcSubsystem::PluginIsInProject(*Plugin) && !bOwn ? 1 : 0;
 	}
 
 	// Content/Developers/<name>: one folder per developer
@@ -1002,7 +1002,7 @@ void SPjcScanSettings::GetPickerItems(const FName Id, TArray<FPjcPickerItem>& Ou
 	// project plugins with content, with their assets
 	if (Id == FName {TEXT("IgnoredPlugins")}) {
 		for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent()) {
-			if (Plugin->GetLoadedFrom() != EPluginLoadedFrom::Project) continue;
+			if (!UPjcSubsystem::PluginIsInProject(*Plugin)) continue;
 
 			TArray<FAssetData> PluginAssets;
 			UPjcSubsystem::GetModuleAssetRegistry().Get().GetAssetsByPath(FName {*(TEXT("/") + Plugin->GetName())}, PluginAssets, true);

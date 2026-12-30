@@ -37,23 +37,68 @@ namespace PjcActions
 			});
 		}
 
-		// after a save: scans again and leaves out the packages the save made used
-		void ScanAndLeaveOutUsed(TArray<FName>& Packages) {
+		// Scans again and leaves out the packages that are used by now. False when the scan did not run
+		bool ScanAndLeaveOutUsed(TArray<FName>& Packages) {
 			TSet<FName> UsedBefore;
 			for (const auto& Pair : UPjcSubsystem::GetScanResult().Usage) {
 				if (Pair.Value.bUsed) UsedBefore.Add(Pair.Key);
 			}
-			SPjcScanBar::ScanProject();
+			if (!SPjcScanBar::ScanProject()) return false;
 
 			const TArray<FName> UsedNow = LeaveOutNewlyUsed(UsedBefore, UPjcSubsystem::GetScanResult().Usage, Packages);
-			if (UsedNow.Num() == 0) return;
+			if (UsedNow.Num() == 0) return true;
 
 			for (const FName Package : UsedNow) {
-				UE_LOG(LogProjectCleaner, Warning, TEXT("Kept, became used when saved: %s"), *Package.ToString());
+				UE_LOG(LogProjectCleaner, Warning, TEXT("Kept, used since the last scan: %s"), *Package.ToString());
 			}
 			PjcProblems::Show(PjcProblems::MakeUsedNow(GetScannedAssets(UsedNow)));
+			return true;
+		}
+
+		// Before a delete: the saved files and the newest results. The editor reports changed assets, but not changed
+		// packaging settings or source files, so the scan always runs
+		bool PrepareDelete(TArray<FName>& Packages) {
+			const bool bOutdated = SPjcScanBar::NeedsRescan();
+			if (Packages.Num() == 0 || !ResultsAreCurrent(&Packages)) return false;
+
+			bool bSaved = false;
+			if (!SaveForDelete(&bSaved)) return false;
+
+			if ((bSaved || !bOutdated) && !ScanAndLeaveOutUsed(Packages)) return false;
+			return Packages.Num() > 0 && ResultsAreCurrent();
 		}
 	}	// namespace
+
+	int32 CountOnlyKeptBy(const FPjcScanResult& Result, const TArray<FName>& Packages) {
+		const TSet<FName> Marked {Packages};
+		TSet<FName> Seen;
+		TArray<FName> Stack;
+		for (const auto& Pair : Result.Usage) {
+			if (FPjcScanResult::IsReviewReason(Pair.Value.Reason) && !Marked.Contains(Pair.Key)) {
+				Seen.Add(Pair.Key);
+				Stack.Add(Pair.Key);
+			}
+		}
+		TArray<FName> Uses;
+		while (Stack.Num() > 0) {
+			Uses.Reset();
+			UPjcSubsystem::GetModuleAssetRegistry().Get().GetDependencies(PjcShim::PopArray(Stack), Uses);
+			for (const FName Use : Uses) {
+				if (Seen.Contains(Use) || !Result.Usage.Contains(Use)) continue;
+
+				Seen.Add(Use);
+				Stack.Add(Use);
+			}
+		}
+
+		int32 Num = 0;
+		for (const auto& Pair : Result.Status) {
+			if (Pair.Value != EPjcAssetStatus::Review || Marked.Contains(Pair.Key) || Seen.Contains(Pair.Key)) continue;
+
+			Num += Marked.Contains(Result.GetChainRoot(Pair.Key)) ? 1 : 0;
+		}
+		return Num;
+	}
 
 	TArray<FName> LeaveOutNewlyUsed(const TSet<FName>& UsedBefore, const TMap<FName, FPjcAssetUsage>& Usage, TArray<FName>& Packages) {
 		TArray<FName> UsedNow;
@@ -109,14 +154,7 @@ namespace PjcActions
 
 	bool DeleteWithGroup(const TArray<FName>& InPackages) {
 		TArray<FName> Packages = InPackages;
-		if (Packages.Num() == 0 || !ResultsAreCurrent(&Packages)) return false;
-
-		bool bSaved = false;
-		if (!SaveForDelete(&bSaved)) return false;
-
-		if (bSaved) ScanAndLeaveOutUsed(Packages);
-		// the scan after the save can be canceled
-		if (Packages.Num() == 0 || !ResultsAreCurrent()) return false;
+		if (!PrepareDelete(Packages)) return false;
 
 		const FPjcScanResult& Result = UPjcSubsystem::GetScanResult();
 
@@ -190,12 +228,7 @@ namespace PjcActions
 		if (Paths.Num() == 0) return;
 
 		// the assets to review only they keep go with them
-		int32 NumWith = 0;
-		for (const auto& Pair : Result.Status) {
-			if (Pair.Value != EPjcAssetStatus::Review || Packages.Contains(Pair.Key)) continue;
-
-			NumWith += Packages.Contains(Result.GetChainRoot(Pair.Key)) ? 1 : 0;
-		}
+		const int32 NumWith = CountOnlyKeptBy(Result, Packages);
 
 		const bool bOne = Assets.Num() == 1;
 		FPjcWindowView View;
@@ -259,13 +292,7 @@ namespace PjcActions
 
 	int32 ForceDelete(const TArray<FName>& InPackages, const bool bAsk, const bool bScan, int32* OutInMemory) {
 		TArray<FName> Packages = InPackages;
-		if (Packages.Num() == 0 || !ResultsAreCurrent(&Packages)) return 0;
-
-		bool bSaved = false;
-		if (!SaveForDelete(&bSaved)) return 0;
-
-		if (bSaved) ScanAndLeaveOutUsed(Packages);
-		if (!ResultsAreCurrent()) return 0;
+		if (!PrepareDelete(Packages)) return 0;
 
 		// failed to delete before, used by now
 		const int32 NumUsed = Packages.RemoveAll([](const FName Package) {

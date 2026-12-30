@@ -216,17 +216,17 @@ bool SPjcScanBar::NeedsRescan() {
 	return bProject || UPjcSubsystem::HasSettingsChanges() || FPjcScanDraft::IsChanged();
 }
 
-void SPjcScanBar::ScanProject() {
+bool SPjcScanBar::ScanProject() {
 	if (UPjcSubsystem::GetModuleAssetRegistry().Get().IsLoadingAssets()) {
 		PjcProblems::Show(PjcProblems::MakeLoading());
-		return;
+		return false;
 	}
 	if (!UPjcSubsystem::KnowsReferences()) {
 		PjcProblems::Show(PjcProblems::MakeNoReferences());
-		return;
+		return false;
 	}
 	while (!FEditorFileUtils::SaveDirtyPackages(true, true, true, false, false, false)) {
-		if (!PjcProblems::Show(PjcProblems::MakeUnsaved(false))) return;
+		if (!PjcProblems::Show(PjcProblems::MakeUnsaved(false))) return false;
 	}
 
 	// the window closes when the scan ends, a notification says how it went
@@ -235,14 +235,15 @@ void SPjcScanBar::ScanProject() {
 	while (!SPjcScanWindow::Run(&bCanceled)) {
 		if (bCanceled) {
 			UPjcSubsystem::ShowNotification(TEXT("Scan canceled \u00B7 the last results stay"), SNotificationItem::CS_None, 3.0f);
-			return;
+			return false;
 		}
-		if (!PjcProblems::Show(PjcProblems::MakeScanFailed())) return;
+		if (!PjcProblems::Show(PjcProblems::MakeScanFailed())) return false;
 		StartTime = FPlatformTime::Seconds();
 	}
 	const FString Assets = PjcFormat::Plural(UPjcSubsystem::GetScanResult().Assets.Num(), TEXT("asset"));
 	const FString Message = FString::Printf(TEXT("Scanned %s in %.1f s"), *Assets, FPlatformTime::Seconds() - StartTime);
 	UPjcSubsystem::ShowNotification(Message, SNotificationItem::CS_Success, 3.0f);
+	return true;
 }
 
 void SPjcScanBar::CleanProject() {

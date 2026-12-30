@@ -545,6 +545,7 @@ void SPjcCleanWindow::Run() {
 	for (const auto& Redirector : UPjcSubsystem::GetScanResult().Redirectors) {
 		RedirectorsBefore.Add(Redirector.PackageName.ToString());
 	}
+	Progress.bStopRequested = bStopRequested;
 	UPjcSubsystem::DeleteAssets(ToDelete, false, false, &Progress);
 	if (!Progress.bStarted) {
 		// an asset editor stayed open, or its asset was saved: nothing was deleted, folders stay too
@@ -572,8 +573,9 @@ void SPjcCleanWindow::Run() {
 
 	// empty folders, not after a stop: the rest is still there
 	CleanResult.NumFoldersRemoved = 0;
+	if (!CleanResult.bStopped && !bStopRequested) SetStep(2, FString {});
+	// the step draws the window: Stop can come there too
 	if (!CleanResult.bStopped && !bStopRequested) {
-		SetStep(2, FString {});
 		TArray<FString> FoldersBefore;
 		UPjcSubsystem::GetFoldersEmpty(FoldersBefore);
 		UPjcSubsystem::DeleteFoldersEmpty(false, false);
@@ -738,7 +740,8 @@ FPjcWindowView SPjcCleanWindow::MakeDone() {
 
 void SPjcCleanWindow::ForceDelete() {
 	TArray<FName> Held;
-	for (const auto& Pair : UPjcSubsystem::GetLastCleanupKept()) {
+	// the shown result: another delete can have run after it
+	for (const auto& Pair : CleanResult.Kept) {
 		if (Pair.Value.CanForceDelete()) Held.Add(Pair.Key);
 	}
 	int32 InMemory = 0;
@@ -752,7 +755,14 @@ void SPjcCleanWindow::ForceDelete() {
 		if (!FPackageName::DoesPackageExist(Package.ToString())) CleanResult.SizeFreed += Sizes.FindRef(Package);
 	}
 	UPjcSubsystem::Scan(false);
-	CleanResult.Kept = UPjcSubsystem::GetLastCleanupKept();
+	for (const FName Package : Held) {
+		if (!FPackageName::DoesPackageExist(Package.ToString())) {
+			CleanResult.Kept.Remove(Package);
+		}
+		else if (const FPjcKept* Why = UPjcSubsystem::GetLastCleanupKept().Find(Package)) {
+			CleanResult.Kept.Add(Package, *Why);
+		}
+	}
 	Rebuild();
 }
 

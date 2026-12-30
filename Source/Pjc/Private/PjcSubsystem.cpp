@@ -163,6 +163,31 @@ namespace
 		return Provider.IsAvailable();
 	}
 
+	// The same question the engine asks before each delete
+	bool PjcEditorAllowsDelete(const TArray<UObject*>& Objects) {
+		FCanDeleteAssetResult Answer;
+		if (Objects.Num() > 0) FEditorDelegates::OnAssetsCanDelete.Broadcast(Objects, Answer);
+		return Answer.Get();
+	}
+
+	// [AssetRegistry] in Engine.ini can hide folders from the asset registry: their files are not corrupted
+	bool PjcIsHiddenFromRegistry(const FString& Package) {
+		TArray<FString> Hidden;
+		TArray<FString> HiddenInRoots;
+		GConfig->GetArray(TEXT("AssetRegistry"), TEXT("BlacklistPackagePathScanFilters"), Hidden, GEngineIni);
+		GConfig->GetArray(TEXT("AssetRegistry"), TEXT("BlacklistContentSubPathScanFilters"), HiddenInRoots, GEngineIni);
+		int32 RootEnd = INDEX_NONE;
+		if (Package.Mid(1).FindChar(TEXT('/'), RootEnd)) {
+			for (const FString& Folder : HiddenInRoots) {
+				Hidden.Add(Package.Left(RootEnd + 1) / Folder);
+			}
+		}
+		return Hidden.ContainsByPredicate([&Package](FString Folder) {
+			Folder.RemoveFromEnd(TEXT("/"));
+			return !Folder.IsEmpty() && (Package.Equals(Folder, ESearchCase::IgnoreCase) || Package.StartsWith(Folder + TEXT("/")));
+		});
+	}
+
 	// Cancel in the Scan window: long steps stop in their loop, the scan then ends and the last result stays
 	bool PjcScanCanceled() {
 		return PjcScanProgress && PjcScanProgress->bCancelRequested;
@@ -1253,6 +1278,23 @@ int32 UPjcSubsystem::ForceDeleteAssets(const TArray<FName>& PackagesIn) {
 		for (const FAssetData& Asset : Assets) {
 			if (UObject* Object = Asset.GetAsset()) Objects.AddUnique(Object);
 		}
+	}
+	// a part of the editor can refuse a delete (a lock of multi-user editing): the engine then deletes nothing, and
+	// the cleanup below must not do it either
+	if (!PjcEditorAllowsDelete(Objects)) {
+		for (UObject* Object : Objects) {
+			if (PjcEditorAllowsDelete({Object})) continue;
+
+			const FName Package = Object->GetOutermost()->GetFName();
+			LastCleanupKept.Add(Package, FPjcKept {EPjcKeptCause::Refused});
+			Packages.Remove(Package);
+			UE_LOG(LogProjectCleaner, Warning, TEXT("Force delete failed, refused by the editor: %s"), *Package.ToString());
+		}
+		Objects.RemoveAll([&Packages](const UObject* Object) {
+			return !Packages.Contains(Object->GetOutermost()->GetFName());
+		});
+		// refused only together: nothing says which one
+		if (!PjcEditorAllowsDelete(Objects)) return 0;
 	}
 	if (Objects.Num() > 0) {
 		ObjectTools::ForceDeleteObjects(Objects, false);
@@ -2990,7 +3032,7 @@ void UPjcSubsystem::FindFilesCorrupted(TArray<FString>& Files, TMap<FString, FSt
 		const FName PackageName {*(FileFolder / FPaths::GetBaseFilename(File))};
 		TArray<FAssetData> PackageAssets;
 		GetModuleAssetRegistry().Get().GetAssetsByPackageName(PackageName, PackageAssets, true);
-		if (PackageAssets.Num() > 0) continue;
+		if (PackageAssets.Num() > 0 || PjcIsHiddenFromRegistry(PackageName.ToString())) continue;
 
 		const FString Unreadable = GetFileUnreadableReason(File);
 		if (Unreadable.IsEmpty()) {
@@ -3042,11 +3084,22 @@ void UPjcSubsystem::GetFoldersEmpty(TArray<FString>& Folders) {
 
 	Folders.Reset(FoldersAll.Num());
 
+	// a folder that stays keeps the folders above it
+	TSet<FString> Staying;
 	for (const auto& Folder : FoldersAll) {
-		if (FolderIsEmpty(Folder) && !FolderIsEngineGenerated(Folder) && !FolderIsExcluded(Folder) && !PathIsLeftOut(PathConvertToRelative(Folder))) {
+		if (!FolderIsEmpty(Folder)) continue;
+
+		if (!FolderIsEngineGenerated(Folder) && !FolderIsExcluded(Folder) && !PathIsLeftOut(PathConvertToRelative(Folder))) {
 			Folders.Emplace(Folder);
+			continue;
+		}
+		for (FString Parent = FPaths::GetPath(Folder); !Parent.IsEmpty() && !Staying.Contains(Parent); Parent = FPaths::GetPath(Parent)) {
+			Staying.Add(Parent);
 		}
 	}
+	Folders.RemoveAll([&Staying](const FString& Folder) {
+		return Staying.Contains(Folder);
+	});
 
 	Folders.Shrink();
 }
@@ -3132,6 +3185,12 @@ bool UPjcSubsystem::DeleteAssets(
 	FBlueprintActionDatabase::Get();
 
 	LastCleanupKept.Reset();
+
+	// stopped before the first asset
+	if (Progress && Progress->bStopRequested) {
+		Progress->bStopped = true;
+		return true;
+	}
 
 	// the engine refuses a whole batch, with a message box, when revision control blocks one asset in it. A read-only file
 	// stays when the user says so there, but what it uses is gone by then
@@ -3399,6 +3458,19 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FPj
 	TArray<FString> ToRevert;
 	TArray<FString> ToRevertThenDisk;
 	ISourceControlModule& RevisionControl = ISourceControlModule::Get();
+	const auto Keep = [OutKept](const FString& File, const FPjcKept& Why) {
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), *File, *Why.GetLogText());
+		if (OutKept) OutKept->Add(File, Why);
+	};
+	// revision control says nothing about the file: a read-only one can be under its control
+	const auto AddUnknown = [&ToDisk, &Keep](const FString& File) {
+		if (IFileManager::Get().IsReadOnly(*File)) {
+			Keep(File, FPjcKept {EPjcKeptCause::ReadOnly});
+		}
+		else {
+			ToDisk.Add(File);
+		}
+	};
 	if (Files.Num() > 0 && PjcRevisionControlReady()) {
 		TMap<FString, FString> FileByFull;
 		TArray<FString> Full;
@@ -3441,12 +3513,17 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FPj
 					Why.Holder.Reset();
 					if (!State->IsCurrent()) Why.Cause = EPjcKeptCause::NotLatest;
 				}
-				UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), **File, *Why.GetLogText());
-				if (OutKept) OutKept->Add(*File, Why);
+				Keep(*File, Why);
 			}
 		}
 		for (const auto& File : Files) {
-			if (!Sorted.Contains(File)) ToDisk.Add(File);
+			if (!Sorted.Contains(File)) AddUnknown(File);
+		}
+	}
+	else if (RevisionControl.IsEnabled()) {
+		// no connection to the server
+		for (const auto& File : Files) {
+			AddUnknown(File);
 		}
 	}
 	else {
@@ -3454,7 +3531,20 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FPj
 	}
 
 	if (ToRevert.Num() > 0) USourceControlHelpers::RevertFiles(ToRevert, true);
-	if (ToRevertThenDisk.Num() > 0) USourceControlHelpers::RevertFiles(ToRevertThenDisk, true);
+	if (ToRevertThenDisk.Num() > 0) {
+		USourceControlHelpers::RevertFiles(ToRevertThenDisk, true);
+		// still marked for add: the revert failed, and this file is the only copy
+		for (const auto& File : ToRevertThenDisk) {
+			const FString Full = FPaths::ConvertRelativePathToFull(File);
+			const FSourceControlStatePtr State = RevisionControl.GetProvider().GetState(Full, EStateCacheUsage::ForceUpdate);
+			if (State.IsValid() && State->IsAdded()) {
+				Keep(File, FPjcKept {EPjcKeptCause::Blocked});
+			}
+			else {
+				ToDisk.Add(File);
+			}
+		}
+	}
 	if (ToMarkForDelete.Num() > 0) {
 		// the provider marks the files itself: the engine helper deletes a file from disk even when the server
 		// refuses the delete, which leaves a missing file that is not marked for delete
@@ -3471,14 +3561,10 @@ int32 UPjcSubsystem::DeleteFiles(const TArray<FString>& Files, TMap<FString, FPj
 				ToDisk.Add(ToMarkForDelete[Index]);
 			}
 			else {
-				FPjcKept Why;
-				Why.Cause = EPjcKeptCause::Blocked;
-				UE_LOG(LogProjectCleaner, Warning, TEXT("Not deleted, revision control: %s (%s)"), *ToMarkForDelete[Index], *Why.GetLogText());
-				if (OutKept) OutKept->Add(ToMarkForDelete[Index], Why);
+				Keep(ToMarkForDelete[Index], FPjcKept {EPjcKeptCause::Blocked});
 			}
 		}
 	}
-	ToDisk.Append(ToRevertThenDisk);
 
 	// marked files are gone already; the rest go from disk, read-only ones too
 	int32 NumDeleted = 0;
@@ -4453,11 +4539,10 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 			Folders.Add(FPackageName::GetLongPackagePath(PackageName.ToString()));
 		}
 		TArray<FString> Empty;
-		for (const auto& Folder : Folders) {
-			if (FolderIsEmpty(Folder)) {
-				Empty.Add(PathConvertToAbsolute(Folder));
-			}
-		}
+		GetFoldersEmpty(Empty);
+		Empty.RemoveAll([&Folders](const FString& Folder) {
+			return !Folders.Contains(PathConvertToRelative(Folder));
+		});
 		Result.NumFoldersDeleted = Empty.Num() > 0 ? DeleteFolders(Empty) : 0;
 	}
 
@@ -4653,6 +4738,13 @@ FName UPjcSubsystem::GetAssetExactClassName(const FAssetData& InAsset) {
 	return PjcShim::GetAssetClassName(InAsset);
 }
 
+bool UPjcSubsystem::PluginIsInProject(const IPlugin& Plugin) {
+	if (Plugin.GetLoadedFrom() != EPluginLoadedFrom::Project) return false;
+
+	const FString ProjectDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir());
+	return FPaths::IsUnderDirectory(FPaths::ConvertRelativePathToFull(Plugin.GetBaseDir()), ProjectDir);
+}
+
 TArray<FString> UPjcSubsystem::GetProjectRootPaths() {
 	TArray<FString> Paths;
 	if (ScanCacheGet(ScanCache.RootPaths, Paths)) return Paths;
@@ -4663,7 +4755,7 @@ TArray<FString> UPjcSubsystem::GetProjectRootPaths() {
 	if (!ScanSettings->bScanProjectPlugins) return Paths;
 
 	for (const auto& Plugin : IPluginManager::Get().GetEnabledPluginsWithContent()) {
-		if (Plugin->GetLoadedFrom() != EPluginLoadedFrom::Project) continue;
+		if (!PluginIsInProject(*Plugin)) continue;
 		if (Plugin->GetName().Equals(PjcConstants::ModulePjcName.ToString())) continue;
 		if (ScanSettings->IgnoredPlugins.Contains(Plugin->GetName())) continue;
 

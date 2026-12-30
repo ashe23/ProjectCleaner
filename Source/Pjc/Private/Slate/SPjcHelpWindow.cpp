@@ -208,6 +208,9 @@ FPjcWindowView SPjcHelpWindow::MakeView() {
 	View.Icon = TEXT("Help");
 	View.Heading = TEXT("Project Cleaner ") + GetPluginVersion();
 	View.Text = TEXT("Supports UE 4.27 and 5.0 to 5.9. Links open in the browser.");
+#if ENGINE_MAJOR_VERSION < 5
+	View.Text += TEXT(" UE 4.27 always packages /Game/UI, /Game/Widget and /Game/Widgets, also the assets that are unused.");
+#endif
 	View.Width = 640.0f;
 	View.Parts.Add({Grid});
 	View.Parts.Add({System});

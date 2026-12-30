@@ -52,7 +52,8 @@ class UPjcCommandlet : public UCommandlet
 	void ListPrint(const FString& Title, const TArray<FAssetData>& Assets);
 	void ListPrint(const FString& Title, const TArray<FString>& Items);
 	void ReportInit();
-	void ReportWrite(const FString& Result) const;
+	// False when the file could not be written
+	bool ReportWrite(const FString& Result) const;
 
 	bool bScanOnly = false;
 	bool bFullCleanup = false;

@@ -38,7 +38,21 @@ namespace PjcConstants
 	// files of the engine in a content folder: assets, their data files, collections
 	static const TSet<FString>
 		EngineFileExtensions {TEXT("umap"), TEXT("uasset"), TEXT("uexp"), TEXT("ubulk"), TEXT("uptnl"), TEXT("upayload"), TEXT("collection")};
-	static const TSet<FString> SourceFileExtensions {TEXT("cpp"), TEXT("h"), TEXT("hpp"), TEXT("inl"), TEXT("cs")};
+	static const TSet<FString> SourceFileExtensions {
+	  TEXT("cpp"),
+	  TEXT("cc"),
+	  TEXT("cxx"),
+	  TEXT("c"),
+	  TEXT("ixx"),
+	  TEXT("mm"),
+	  TEXT("m"),
+	  TEXT("h"),
+	  TEXT("hh"),
+	  TEXT("hpp"),
+	  TEXT("hxx"),
+	  TEXT("inl"),
+	  TEXT("cs")
+	};
 	static const TSet<FString> ConfigFileExtensions {TEXT("ini")};
 	static const TSet<FString> PythonFileExtensions {TEXT("py")};
 	static const FString UrlGithub {TEXT("https://github.com/ashe23/ProjectCleaner")};

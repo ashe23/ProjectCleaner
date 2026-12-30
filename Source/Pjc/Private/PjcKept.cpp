@@ -45,6 +45,7 @@ FString FPjcKept::GetLogText() const {
 		case EPjcKeptCause::Referenced :	 return TEXT("referenced by ") + Holder;
 		case EPjcKeptCause::InMemory :		 return TEXT("in memory by ") + Holder;
 		case EPjcKeptCause::LoadFailed :	 return TEXT("loading failed");
+		case EPjcKeptCause::Refused :		 return TEXT("the editor does not allow it");
 		case EPjcKeptCause::NotTried :		 return TEXT("not tried");
 		case EPjcKeptCause::FileInUse :		 return TEXT("in use by another program");
 		default :							 return TEXT("reason unknown");
@@ -72,6 +73,7 @@ FString FPjcKept::GetToDo() const {
 		case EPjcKeptCause::UsedByReadOnly : return TEXT("Deleted together with ") + FPackageName::GetShortName(Holder);
 		case EPjcKeptCause::Referenced :	 return TEXT("Inspect what references it, or use Force delete");
 		case EPjcKeptCause::InMemory :		 return TEXT("Restart the editor, or use Force delete");
+		case EPjcKeptCause::Refused :		 return TEXT("Another user can have a lock on it. See Output Log");
 		case EPjcKeptCause::NotTried :		 return TEXT("Clean again");
 		case EPjcKeptCause::FileInUse :		 return TEXT("Close the program that uses it");
 		default :							 return TEXT("See Output Log, or use Force delete");

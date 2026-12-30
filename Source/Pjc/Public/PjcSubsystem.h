@@ -14,6 +14,7 @@
 #include "PjcSubsystem.generated.h"
 
 class FPropertyEditorModule;
+class IPlugin;
 class UObjectRedirector;
 class UPrimaryAssetLabel;
 
@@ -537,6 +538,10 @@ class UPjcSubsystem final : public UEditorSubsystem
 
 	// Content of the engine or of a plugin in the engine folder (Fab plugins are installed there too)
 	static bool PathIsEngineContent(const FString& InPath);
+	// A project plugin in the project folder. The project can also load plugins from other folders
+	// (AdditionalPluginDirectories): other projects can share those, so they are no project content
+	static bool PluginIsInProject(const IPlugin& Plugin);
+
 	// Content/Developers while Scan settings leave it out: treated as content outside the project, like an ignored plugin
 	static bool PathIsLeftOut(const FString& InPath);
 	static bool AssetIsInsideProject(const FAssetData& InAsset);
