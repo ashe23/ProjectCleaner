@@ -1,52 +1,46 @@
-# ProjectCleaner
-Unreal Engine plugin that finds unused assets and other content problems in your project, and cleans them up.
+# Project Cleaner
 
-No more need for Migration and other hacky methods.
+Unreal Engine plugin that finds unused assets, shows why, and deletes them safely.
 
-Versions Supported: 4.27, 5.0 - 5.9   
-Platform: Windows, Linux and Mac
+![Project Cleaner: scan, inspect and clean a project](Docs/quickstart.gif)
 
-<img src="https://github.com/ashe23/ProjectCleaner/assets/8270558/265ed34e-1b7b-46fb-953c-bc0d37c10fd1" />
+**Unreal Engine:** 4.27, 5.0 - 5.9  
+**Platforms:** Windows, Linux, Mac
 
-# Installation
-* [Fab](https://www.unrealengine.com/marketplace/en-US/product/4d7f5dc837fc4b009bb91e678adf9fd0)
-* From GitHub: download the zip for your engine version from releases and extract it to `<YourProject>/Plugins`
-* From source: clone this repository (`main` branch) into `<YourProject>/Plugins` and build your project
+## Features
 
-# Before you clean
-Project Cleaner deletes files and can not know every way a project loads assets, so treat its results as suggestions:
-1. Save your work to version control (Git, Perforce, ...) or copy the project folder somewhere safe.
-2. Scan, look through the unused assets and exclude anything you are not sure about.
-3. Clean, then open the project and play your main levels before committing.
+- **Assets**: all unused assets of your project, by folder or as a size map
+- **Inspector**: why an asset is used, what uses it and where
+- **Issues**: redirectors, external files, corrupted files and empty folders
+- **Safe cleanup**: checks everything again before it deletes, and keeps what it is not sure about
+- Works with version control, project plugins (Lyra) and World Partition
+- Command line, Blueprint and Python support
 
-# Features
-* **Overview**: project numbers, what keeps assets used, storage by class and folder, issues, and the last cook compared with the scan
-* **Assets**: unused, excluded, used and to review assets folder by folder, as a tree or a size map, each with the reason it is in the list; delete them with the assets that must go with them, exclude or keep them
-* **Inspector**: why an asset is used, what uses it and what it needs, with the property that sets each reference
-* **Issues**: redirectors, external files, corrupted files and empty folders
-* **Help**: documentation and links, bug reports, system info
-* Scan bar and scan settings panel on every tab, optional scanning of project plugins content (for plugin based projects like Lyra)
-* Subsystem for Blueprints and Python, command line interface
+## Installation
 
-An asset is used when a used asset references it, or for its own reason: a map or primary asset, in the folder of a Primary Asset Label whose cook rule packages it, named in source or config files, a GameplayCue notify whose tag a used asset, source or config fires, an editor utility or editor tool data, in the Splash folder (the editor imports the splash images there), a cinematic, a class you mark as always used, excluded by you or referenced from outside scanned content. Editor only uses count as used but are shown apart, because they do not ship with the game; what the last cook packaged counts as shipped. Assets the scan is not sure about are kept for review: unused assets the last cook packaged, and GameplayCue notifies nothing fires. Cleanup never force deletes: assets something still holds (a live object, or a saved asset that stays) are kept and marked as not deleted, with what holds them. Redirectors are not assets: cleanup deletes only those nothing uses that point to an asset it deletes, Fix redirectors handles the rest.
+Get it from [Fab](https://www.fab.com/listings/d9892568-d368-4332-bc42-2421d0151949), or:
 
-# Settings
-Scan settings panel on every tab, or **Project Settings > Plugins > Project Cleaner** (rules shared with the team). Personal preferences: **Editor Preferences > Plugins > Project Cleaner**. Both open from the Settings menu of the Project Cleaner window.
+1. Download the zip for your engine version from [Releases](https://github.com/ashe23/ProjectCleaner/releases)
+2. Extract it into the `Plugins` folder of your project
+3. Open the project, and click the Project Cleaner button in the toolbar
 
-# Command line
-```
-UnrealEditor-Cmd.exe <Project.uproject> -run=Pjc <switches>
-```
-| Switch | Description |
-|---|---|
-| `-scan_only` | print stats only, change nothing (with a switch that changes files: exit code 2) |
-| `-full_cleanup` | all delete operations below |
-| `-delete_assets_unused` | delete unused assets |
-| `-delete_folders_empty` | delete empty folders |
-| `-delete_files_external` | delete external (non asset) files in content folders |
-| `-delete_files_corrupted` | delete corrupted asset files |
-| `-fix_redirectors` | fix redirectors before scanning |
-| `-list` | print found items, not only counts |
-| `-report=<file.json>` | write results as json |
+From source: clone this repository into the `Plugins` folder and build your project. The `main` branch works with every supported engine version.
 
-UE4 uses `UE4Editor-Cmd.exe`. The exit code is 0 unless something failed; assets kept because something still holds them are warnings. With the engine's Git provider, the exit code can be 1 after a good cleanup: the engine logs normal Git messages as errors.
+## Before you clean
+
+> **The plugin deletes files from your project, and it has no undo.**
+>
+> No tool can know every way a project uses its assets. For example, your code can build an asset path while the game runs, and the plugin can't see that. So an asset in the unused list can still be needed.
+>
+> - **Have a way back.** Commit everything to version control, or make a full copy of the project folder.
+> - **Check the list yourself.** Look through the unused assets, and exclude everything you want to keep.
+> - **Test after the cleanup.** Play your main levels and package the project before you commit.
+
+## Links
+
+- [Wiki](https://github.com/ashe23/ProjectCleaner/wiki): how to use every part of the plugin
+- [Issues](https://github.com/ashe23/ProjectCleaner/issues): bugs and ideas
+
+## License
+
+[MIT](LICENSE)
