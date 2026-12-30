@@ -2994,15 +2994,21 @@ bool FPjcTestKeepNeeded::RunTest(const FString& Parameters) {
 	const FName ReadOnlyMiddle {*(Root / TEXT("ReadOnly/OL_Middle"))};
 	const FName ReadOnlyNeeded {*(Root / TEXT("ReadOnly/C_ReadOnly"))};
 	const FName Late {*(Root / TEXT("C_Late"))};
+	// no folder label over these: its step would take them together
+	const FString RootCircle = TEXT("/Game/PjcKeepCircle");
+	const FName CircleA {*(RootCircle / TEXT("OL_CircleA"))};
+	const FName CircleB {*(RootCircle / TEXT("OL_CircleB"))};
+	const FName CircleHeld {*(RootCircle / TEXT("C_Held"))};
 	ON_SCOPE_EXIT {
 		FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FileOf(ReadOnlyUser), false);
 		TArray<UObject*> Left;
-		for (const FName Package : {User, Needed, Label, ReadOnlyUser, ReadOnlyMiddle, ReadOnlyNeeded, Late}) {
+		for (const FName Package : {User, Needed, Label, ReadOnlyUser, ReadOnlyMiddle, ReadOnlyNeeded, Late, CircleA, CircleB, CircleHeld}) {
 			const FString Path = Package.ToString();
 			if (UObject* Object = FindObject<UObject>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path)))) Left.Add(Object);
 		}
 		if (Left.Num() > 0) ObjectTools::ForceDeleteObjects(Left, false);
 		FPjcTestFixture::DeleteTestFolder(Root);
+		FPjcTestFixture::DeleteTestFolder(RootCircle);
 	};
 
 	TArray<UPackage*> Packages;
@@ -3016,6 +3022,9 @@ bool FPjcTestKeepNeeded::RunTest(const FString& Parameters) {
 	};
 	UObject* NeededCurve = Create(UCurveFloat::StaticClass(), Needed);
 	Create(UCurveFloat::StaticClass(), Late);
+	UObjectLibrary* InCircleA = CastChecked<UObjectLibrary>(Create(UObjectLibrary::StaticClass(), CircleA));
+	UObjectLibrary* InCircleB = CastChecked<UObjectLibrary>(Create(UObjectLibrary::StaticClass(), CircleB));
+	Create(UCurveFloat::StaticClass(), CircleHeld);
 	UPrimaryAssetLabel* UserLabel = CastChecked<UPrimaryAssetLabel>(Create(UPrimaryAssetLabel::StaticClass(), User));
 	UserLabel->ExplicitAssets.Add(TSoftObjectPtr<UObject> {NeededCurve});
 	UObjectLibrary* Library = CastChecked<UObjectLibrary>(Create(UObjectLibrary::StaticClass(), ReadOnlyUser));
@@ -3075,10 +3084,23 @@ bool FPjcTestKeepNeeded::RunTest(const FString& Parameters) {
 	TestTrue(TEXT("nothing is deleted after a stop"), Exists(Late));
 	TestTrue(TEXT("stopped after the last batch"), StopProgress.bStopped);
 
+	// two assets that hold each other only in memory go together, also when the editor holds another one of their batch
+	Holder->AddObject(FSoftObjectPath {CircleHeld.ToString() + TEXT(".C_Held")}.TryLoad());
+	InCircleA->AddObject(InCircleB);
+	InCircleB->AddObject(InCircleA);
+	InCircleA->GetOutermost()->SetDirtyFlag(false);
+	InCircleB->GetOutermost()->SetDirtyFlag(false);
+	Referencers.Reset();
+	Registry.GetReferencers(CircleA, Referencers);
+	TestFalse(TEXT("the registry does not know the circle"), Referencers.Contains(CircleB));
+	UPjcSubsystem::DeleteAssets(Find({CircleA, CircleB, CircleHeld}), false, false);
+	TestFalse(TEXT("the circle goes"), Exists(CircleA) || Exists(CircleB));
+	TestTrue(TEXT("the held asset of the batch stays"), Exists(CircleHeld));
+
 	// free again: both go, the label stays
 	Holder->ClearLoaded();
-	UPjcSubsystem::DeleteAssets(Find({User, Needed, Late}), false, false);
-	TestFalse(TEXT("free assets go"), Exists(User) || Exists(Needed) || Exists(Late));
+	UPjcSubsystem::DeleteAssets(Find({User, Needed, Late, CircleHeld}), false, false);
+	TestFalse(TEXT("free assets go"), Exists(User) || Exists(Needed) || Exists(Late) || Exists(CircleHeld));
 	TestTrue(TEXT("the folder label stays"), Exists(Label));
 
 	// a read-only file, no version control
