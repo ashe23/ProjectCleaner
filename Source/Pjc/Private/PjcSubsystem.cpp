@@ -600,6 +600,21 @@ bool UPjcSubsystem::KnowsReferences() {
 	return false;
 }
 
+void UPjcSubsystem::SearchAssetsInCommandlet() {
+	static bool bSearched = false;
+	if (!IsRunningCommandlet() || bSearched) return;
+
+	bSearched = true;
+	GetModuleAssetRegistry().Get().SearchAllAssets(true);
+}
+
+bool UPjcSubsystem::AssetsAreLoading() {
+	// the engine answers "not loading" before the first search too
+	SearchAssetsInCommandlet();
+
+	return GetModuleAssetRegistry().Get().IsLoadingAssets();
+}
+
 bool UPjcSubsystem::CloseAssetEditors() {
 	if (!GEditor) return true;
 
@@ -662,7 +677,7 @@ void UPjcSubsystem::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 #endif
 
 void UPjcSubsystem::GetAssetsAll(TArray<FAssetData>& Assets) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 
 	GetAssetsScanned(Assets);
 
@@ -675,7 +690,7 @@ void UPjcSubsystem::GetAssetsAll(TArray<FAssetData>& Assets) {
 }
 
 void UPjcSubsystem::GetAssetsScanned(TArray<FAssetData>& Assets) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsAll, Assets)) return;
 
 	Assets.Reset();
@@ -712,7 +727,7 @@ void UPjcSubsystem::GetAssetsScanned(TArray<FAssetData>& Assets) {
 }
 
 void UPjcSubsystem::GetAssetsUsed(TArray<FAssetData>& Assets, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsUsed, Assets)) return;
 
 	TArray<FAssetData> AssetsFolderLabelOnly;
@@ -725,7 +740,7 @@ void UPjcSubsystem::GetAssetsUsed(TArray<FAssetData>& Assets, const bool bShowSl
 }
 
 void UPjcSubsystem::GetAssetsFolderLabelOnly(TArray<FAssetData>& Assets, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsFolderLabelOnly, Assets)) return;
 
 	TArray<FAssetData> AssetsUsed;
@@ -738,7 +753,7 @@ void UPjcSubsystem::GetAssetsFolderLabelOnly(TArray<FAssetData>& Assets, const b
 }
 
 bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets() || !KnowsReferences()) return false;
+	if (AssetsAreLoading() || !KnowsReferences()) return false;
 
 	ReadSavedFiles();
 	const double StartTime = FPlatformTime::Seconds();
@@ -1111,7 +1126,7 @@ bool UPjcSubsystem::Scan(const bool bShowSlowTask, FPjcScanProgress* Progress) {
 
 bool UPjcSubsystem::ApplyExclusionsInPlace() {
 	FPjcScanResult& Result = LastScan;
-	if (!Result.IsValid() || GetModuleAssetRegistry().Get().IsLoadingAssets()) return false;
+	if (!Result.IsValid() || AssetsAreLoading()) return false;
 
 	ReadSavedFiles();
 
@@ -1224,7 +1239,7 @@ UPjcSubsystem::FPjcDelegateScanFinished& UPjcSubsystem::OnScanFinished() {
 }
 
 void UPjcSubsystem::GetAssetsUsage(TMap<FName, FPjcAssetUsage>& Usage, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsUsage, Usage)) return;
 
 	TArray<FAssetData> AssetsUsed;
@@ -2095,7 +2110,7 @@ void UPjcSubsystem::ComputeAssetsUsed(
 }
 
 void UPjcSubsystem::GetAssetsUnused(TArray<FAssetData>& Assets, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsUnused, Assets)) return;
 
 	TArray<FAssetData> AssetsAll;
@@ -2127,7 +2142,7 @@ void UPjcSubsystem::GetAssetsUnused(TArray<FAssetData>& Assets, const bool bShow
 }
 
 void UPjcSubsystem::GetAssetsPrimary(TArray<FAssetData>& Assets, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 
 	TArray<FAssetData> AssetsAll;
 	GetAssetsScanned(AssetsAll);
@@ -2146,7 +2161,7 @@ void UPjcSubsystem::GetAssetsPrimary(TArray<FAssetData>& Assets, const bool bSho
 }
 
 void UPjcSubsystem::GetAssetsIndirect(TArray<FAssetData>& Assets, TArray<FPjcAssetIndirectInfo>& AssetsIndirectInfos, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsIndirect, Assets) && ScanCacheGet(ScanCache.AssetsIndirectInfos, AssetsIndirectInfos)) return;
 
 	TArray<FPjcAssetIndirectInfo> FolderInfos;
@@ -2154,7 +2169,7 @@ void UPjcSubsystem::GetAssetsIndirect(TArray<FAssetData>& Assets, TArray<FPjcAss
 }
 
 void UPjcSubsystem::GetAssetsInNamedFolders(TArray<FPjcAssetIndirectInfo>& Infos, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsInNamedFolders, Infos)) return;
 
 	TArray<FAssetData> Assets;
@@ -2338,7 +2353,7 @@ void UPjcSubsystem::SearchSourceAndConfig(
 }
 
 void UPjcSubsystem::GetAssetsCircular(TArray<FAssetData>& Assets, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 
 	TArray<FAssetData> AssetsAll;
 	GetAssetsScanned(AssetsAll);
@@ -2364,7 +2379,7 @@ void UPjcSubsystem::GetAssetsCircular(TArray<FAssetData>& Assets, const bool bSh
 }
 
 void UPjcSubsystem::GetAssetsEditor(TArray<FAssetData>& Assets, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 
 	TArray<FAssetData> AssetsAll;
 	GetAssetsScanned(AssetsAll);
@@ -2393,7 +2408,7 @@ void UPjcSubsystem::GetAssetsEditor(TArray<FAssetData>& Assets, const bool bShow
 }
 
 void UPjcSubsystem::GetAssetsExcluded(TArray<FAssetData>& Assets, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsExcluded, Assets)) return;
 
 	Assets.Reset();
@@ -2516,7 +2531,7 @@ void UPjcSubsystem::SplitAssetsExcluded(
 }
 
 void UPjcSubsystem::GetAssetsEngineReferenced(TArray<FAssetData>& Assets, const bool bShowSlowTask) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 	if (ScanCacheGet(ScanCache.AssetsEngineReferenced, Assets)) return;
 
 	TArray<FAssetData> AssetsAll;
@@ -3003,7 +3018,7 @@ void UPjcSubsystem::FindFilesCorrupted(TArray<FString>& Files, TMap<FString, FSt
 	OutKept.Reset();
 
 	// files are corrupted when registry does not know them, so incomplete registry would report every asset
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) return;
+	if (AssetsAreLoading()) return;
 
 	TArray<FString> FileAssets;
 	TArray<FString> RootFiles;
@@ -3120,7 +3135,7 @@ bool UPjcSubsystem::DeleteAssetsUnused(const bool bShowSlowTask, const bool bSho
 }
 
 bool UPjcSubsystem::PrepareDelete() {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) {
+	if (AssetsAreLoading()) {
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while Asset Registry is loading."));
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Try again when it has finished."));
 		return false;
@@ -3712,7 +3727,7 @@ bool UPjcSubsystem::DeleteFilesExternal(const bool bShowSlowTask, const bool bSh
 }
 
 bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bShowEditorNotification) {
-	if (GetModuleAssetRegistry().Get().IsLoadingAssets()) {
+	if (AssetsAreLoading()) {
 		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete corrupted files while Asset Registry is loading."));
 		return false;
 	}
@@ -3763,6 +3778,8 @@ bool UPjcSubsystem::DeleteFilesCorrupted(const bool bShowSlowTask, const bool bS
 }
 
 void UPjcSubsystem::GetProjectRedirectors(TArray<FAssetData>& Redirectors) {
+	SearchAssetsInCommandlet();
+
 	FARFilter Filter;
 	Filter.bRecursivePaths = true;
 	for (const auto& RootPath : GetProjectRootPaths()) {
@@ -4202,7 +4219,7 @@ UPjcSubsystem::FixRedirectorsWithReport(const TArray<FAssetData>& InRedirectors,
 	};
 
 	// every referencer must be known before a redirector goes
-	if (AssetRegistry.IsLoadingAssets()) {
+	if (AssetsAreLoading()) {
 		for (const auto& Redirector : InRedirectors) {
 			Keep(Redirector.PackageName, TEXT("Assets are still loading"), TEXT("Wait, then fix again"));
 		}
@@ -4565,6 +4582,8 @@ bool UPjcSubsystem::AssetIsBlueprint(const FAssetData& InAsset) {
 bool UPjcSubsystem::AssetIsEngineReferenced(const FAssetData& InAsset) {
 	if (!InAsset.IsValid()) return false;
 
+	SearchAssetsInCommandlet();
+
 	TArray<FName> Refs;
 	GetModuleAssetRegistry().Get().GetReferencers(InAsset.PackageName, Refs);
 
@@ -4584,6 +4603,8 @@ bool UPjcSubsystem::AssetIsLoadedByTag(const FAssetData& InAsset) {
 
 bool UPjcSubsystem::AssetIsCircular(const FAssetData& InAsset) {
 	if (!InAsset.IsValid()) return false;
+
+	SearchAssetsInCommandlet();
 
 	TArray<FName> Refs;
 	TArray<FName> Deps;

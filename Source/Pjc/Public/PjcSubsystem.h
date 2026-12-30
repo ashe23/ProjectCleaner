@@ -173,6 +173,13 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// False with -NoDependsGathering: the asset registry has no references then, so used assets look unused
 	static bool KnowsReferences();
 
+	// Finds all assets of the project and waits, once in a commandlet. The engine starts this search by itself only in
+	// the editor, without it a commandlet misses references and used assets look unused
+	static void SearchAssetsInCommandlet();
+
+	// True while the engine still discovers assets: a query would miss references
+	static bool AssetsAreLoading();
+
 	// Closes every asset editor. False when one stays open (the user cancelled its "save changes" prompt)
 	static bool CloseAssetEditors();
 
