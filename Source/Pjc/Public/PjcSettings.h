@@ -32,6 +32,7 @@ class UPjcScanSettings final : public UDeveloperSettings
 	virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
 	virtual FText GetSectionText() const override;
+
 	virtual FText GetSectionDescription() const override;
 #endif
 
@@ -93,10 +94,13 @@ class UPjcEditorSettings final : public UDeveloperSettings
   public:
 
 	virtual FName GetContainerName() const override;
+
 	virtual FName GetCategoryName() const override;
 #if WITH_EDITOR
 	virtual FText GetSectionText() const override;
+
 	virtual FText GetSectionDescription() const override;
+
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
@@ -110,5 +114,6 @@ class UPjcEditorSettings final : public UDeveloperSettings
 	bool bSkipAssetLoadWarning = true;
 
 	DECLARE_MULTICAST_DELEGATE(FPjcDelegateSettingsChanged);
+
 	FPjcDelegateSettingsChanged OnChanged;
 };

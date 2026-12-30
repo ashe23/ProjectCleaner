@@ -13,13 +13,17 @@ class FPjc final : public IModuleInterface
   public:
 
 	virtual void StartupModule() override;
+
 	virtual void ShutdownModule() override;
+
 	virtual bool SupportsDynamicReloading() override;
+
 	virtual bool IsGameModule() const override;
 
   private:
 
 	void RegisterMenus();
+
 	void OnSettingsChanged();
 
 	TSharedPtr<FUICommandList> Cmds;

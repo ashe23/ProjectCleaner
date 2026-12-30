@@ -41,40 +41,50 @@ class SPjcTabInspector final : public SCompoundWidget
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+
 	virtual ~SPjcTabInspector() override;
 
 	virtual bool SupportsKeyboardFocus() const override {
 		return true;
 	}
+
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
 	// Shows the asset, after the scan when none is done yet
 	void Inspect(const FName Package);
+
 	// One of the lists. Nothing when the asset has no such list
 	void ShowView(const EPjcInspectorView InView);
 
 	FName GetFocus() const {
 		return Context->Focus;
 	}
+
 	const FPjcInspectorModel& GetModel() const {
 		return Context->Model;
 	}
+
 	EPjcInspectorView GetView() const {
 		return View;
 	}
+
 	int32 GetNumFinderRows() const {
 		return Finder->GetNumRows();
 	}
+
 	const TArray<FPjcSource>& GetSources() const {
 		return Sources;
 	}
+
 	// The list that is shown, null when it is another view
 	const TSharedPtr<SPjcInspectorWhy>& GetWhy() const {
 		return Why;
 	}
+
 	const TSharedPtr<SPjcInspectorList>& GetList() const {
 		return List;
 	}
+
 	const TMap<FName, FPjcLocations>& GetLocations() const {
 		return Context->Locations.GetRead();
 	}
@@ -82,6 +92,7 @@ class SPjcTabInspector final : public SCompoundWidget
 	// Reads where the references of the shown list are set
 	// bAsk: many assets are asked about first
 	void ShowWhere(const bool bAsk = true);
+
 	// The menu of the asset on top
 	TSharedRef<SWidget> MakeFocusMenu() const {
 		return Context->MakeMenu(Context->Node, nullptr);
@@ -90,11 +101,16 @@ class SPjcTabInspector final : public SCompoundWidget
   private:
 
 	void OnScanFinished();
+
 	// The model of this scan, read when the scan changed
 	bool EnsureModel();
+
 	void SetFocus(const FName Package, const bool bRecord);
+
 	void Back();
+
 	void Forward();
+
 	void RebuildAll();
 
 	struct FView
@@ -108,24 +124,34 @@ class SPjcTabInspector final : public SCompoundWidget
 	TArray<FView> GetViews() const;
 
 	TSharedRef<SWidget> MakeHead();
+
 	TSharedRef<SWidget> MakeActions();
+
 	TSharedRef<SWidget> MakeTabs();
+
 	TSharedRef<SWidget> MakeContent();
+
 	TSharedRef<SWidget> MakeMenu(const int32 Node, const TFunction<void(FMenuBuilder& Menu)>& AddWhere);
+
 	// Why it has its status: "in 46 assets"
 	FString GetReason() const;
+
 	FString GetDeleteLabel(const FName Package) const;
+
 	void Exclude(const int32 Node) const;
 
 	void Read(const TArray<FName>& Holders, const bool bAsk);
+
 	void UnloadAll();
 
 	TSharedPtr<FTabManager> TabManager;
 	FDelegateHandle ScanFinishedHandle;
 
 	TSharedPtr<FPjcInspectorContext> Context;
+
 	// what was read from the asset registry for this scan
 	FPjcInspectorCache Cache;
+
 	// Inspect asked before a scan
 	FName Pending;
 	TArray<FName> HistoryBack;

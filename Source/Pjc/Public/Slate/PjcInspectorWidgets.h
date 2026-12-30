@@ -21,6 +21,7 @@ struct FPjcInspectorContext
 	TSharedPtr<FAssetThumbnailPool> Pool;
 
 	FName Focus;
+
 	// its node, INDEX_NONE before a scan
 	int32 Node = INDEX_NONE;
 
@@ -29,15 +30,18 @@ struct FPjcInspectorContext
 
 	// Used by is grouped by property, not by class
 	bool bByProperty = false;
+
 	// Groups the user opened or closed, and rows that show their places
 	TMap<FString, bool> Folds;
 	TSet<FString> Opened;
 
 	// Shows another asset
 	TFunction<void(const FName Package)> Inspect;
+
 	// Loads the assets and reads where they set their references
 	TFunction<void(const TArray<FName>& Holders)> Read;
 	TFunction<void(const TArray<FName>& Packages)> SelectInAssets;
+
 	// The right-click menu of an asset. AddWhere adds the entries of a reference after the first group
 	TFunction<TSharedRef<SWidget>(const int32 Node, const TFunction<void(FMenuBuilder& Menu)>& AddWhere)> MakeMenu;
 
@@ -56,10 +60,13 @@ namespace PjcInspectorUi
 	FString GetName(const FName Package);
 
 	const TCHAR* GetStatusText(const EPjcAssetStatus Status, const bool bScanned);
+
 	FLinearColor GetStatusColor(const EPjcAssetStatus Status, const bool bScanned);
 
 	const TCHAR* GetKindText(const EPjcLinkKind Kind);
+
 	const TCHAR* GetKindToolTip(const EPjcLinkKind Kind);
+
 	TSharedRef<SWidget> MakeKind(const EPjcLinkKind Kind);
 
 	// Class stripe, preview and name. It takes the width it gets
@@ -82,6 +89,7 @@ namespace PjcInspectorUi
 		Main,
 		Danger,
 	};
+
 	TSharedRef<SWidget>
 	MakeButton(const FString& Label, const FString& ToolTip, const EButton Look, TFunction<void()> OnClick, const bool bEnabled = true);
 
@@ -96,6 +104,7 @@ namespace PjcInspectorUi
 	);
 
 	bool IsMap(const FAssetData& Asset);
+
 	EPjcAssetStatus GetStatus(const FName Package);
 
 	// Where a reference is set
@@ -103,6 +112,7 @@ namespace PjcInspectorUi
 	{
 		// The asset that holds it can be read and was not
 		bool bUnread = false;
+
 		// Why there is no place: it is in a level, or it is not a reference
 		FString Text;
 		FString ToolTip;
@@ -119,11 +129,14 @@ namespace PjcInspectorUi
 
 	// Cells of a table row or its header. The columns: a share of the free width, or a fixed width when negative
 	TSharedRef<SWidget> MakeCells(const TArray<float>& Columns, const TArray<TSharedRef<SWidget>>& Cells);
+
 	TSharedRef<SWidget> MakeHeader(const TArray<float>& Columns, const TArray<FString>& Labels, const TArray<FString>& ToolTips, const float Indent);
+
 	const FTableRowStyle& GetRowStyle();
 
 	// Without the search box of the engine
 	FMenuBuilder MakeMenuBuilder();
+
 	// Menu entry with its key, or what it does, on the right
 	void AddMenuEntry(
 		FMenuBuilder& Menu,
@@ -136,5 +149,6 @@ namespace PjcInspectorUi
 	);
 
 	void Copy(const FString& Text, const FString& What);
+
 	void Browse(const TArray<FAssetData>& Assets);
 }	// namespace PjcInspectorUi

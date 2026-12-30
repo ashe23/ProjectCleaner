@@ -30,10 +30,13 @@ class SPjcInspectorWhy final : public SCompoundWidget
 	void Refresh() {
 		RebuildPath();
 	}
+
 	void ShowSource(const int32 Index);
+
 	int32 GetNumSources() const {
 		return Sources.Num();
 	}
+
 	// Assets of the path that can be read and were not
 	TArray<FName> GetUnread() const;
 
@@ -49,15 +52,22 @@ class SPjcInspectorWhy final : public SCompoundWidget
 		FString Heading;
 	};
 	using FRowPtr = TSharedPtr<FRow>;
+
 	// Position on the path
 	using FStepPtr = TSharedPtr<int32>;
 
 	void RebuildRows();
+
 	void RebuildPath();
+
 	FString GetLabel(const FPjcSource& Source) const;
+
 	TSharedRef<ITableRow> OnGenerateRow(FRowPtr Row, const TSharedRef<STableViewBase>& Table);
+
 	TSharedRef<ITableRow> OnGenerateStep(FStepPtr Step, const TSharedRef<STableViewBase>& Table);
+
 	TSharedPtr<SWidget> OnRowMenu();
+
 	TSharedPtr<SWidget> OnStepMenu();
 
 	TSharedPtr<FPjcInspectorContext> Context;

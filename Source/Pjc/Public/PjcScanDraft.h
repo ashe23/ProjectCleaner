@@ -29,6 +29,7 @@ struct FPjcScanDraft
 	void ApplyToSettings() const;
 
 	bool operator==(const FPjcScanDraft& Other) const;
+
 	bool operator!=(const FPjcScanDraft& Other) const {
 		return !(*this == Other);
 	}

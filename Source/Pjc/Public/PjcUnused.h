@@ -32,6 +32,7 @@ struct FPjcUnusedFolder
 	TArray<int32> Assets;
 
 	FPjcOverview::FTotal All;
+
 	// Assets of the tree's set
 	FPjcOverview::FTotal Listed;
 

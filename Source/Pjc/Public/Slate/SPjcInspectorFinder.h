@@ -41,8 +41,10 @@ class SPjcInspectorFinder final : public SCompoundWidget
 
 	// The assets of the last scan
 	void Rebuild();
+
 	// Filters again: what is loaded changed
 	void ApplyFilter();
+
 	// Selects the asset the Inspector shows
 	void Reveal();
 
@@ -66,19 +68,26 @@ class SPjcInspectorFinder final : public SCompoundWidget
 	};
 
 	TSharedRef<SWidget> MakeFilters();
+
 	TSharedRef<SWidget> MakeList();
+
 	// Status filters as pills, each with how many assets the search leaves of it
 	void RebuildPills(const TMap<EStatusFilter, int32>& Counts);
+
 	// The class filter: lists what its classes leave of the rows status and search kept
 	void FilterClasses();
+
 	void ClearFilters();
+
 	TSharedRef<ITableRow> OnGenerateRow(FRowPtr Row, const TSharedRef<STableViewBase>& Table);
+
 	TSharedPtr<SWidget> OnContextMenu();
 
 	TSharedPtr<FPjcInspectorContext> Context;
 	FSimpleDelegate OnUnloadAll;
 
 	TArray<FRowPtr> All;
+
 	// Rows that pass status and search, before the class filter
 	TArray<FRowPtr> Base;
 	TArray<FRowPtr> Rows;

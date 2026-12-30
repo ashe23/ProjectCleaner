@@ -35,6 +35,7 @@ class SPjcToolFrame final : public SCompoundWidget
 	void Construct(const FArguments& InArgs);
 
 	void TogglePanel();
+
 	bool IsPanelOpen() const {
 		return bPanelOpen;
 	}
@@ -44,19 +45,26 @@ class SPjcToolFrame final : public SCompoundWidget
   private:
 
 	FOptionalSize GetPanelWidth() const;
+
 	// Content with Not scanned yet over it before the first scan
 	TSharedRef<SWidget> MakeContent(const TSharedRef<SWidget>& Content) const;
+
 	TSharedRef<SWidget> MakeStrip();
+
 	TSharedRef<SWidget> MakeSideColumn(const TSharedRef<SWidget>& Side, const TSharedRef<SWidget>& Content);
+
 	FOptionalSize GetSideWidth() const;
+
 	// The results above keep their part of the column
 	FOptionalSize GetSettingsMaxHeight() const;
+
 	EVisibility GetPanelVisibility() const;
 
 	FName PageName;
 	bool bPanelOpen = false;
 	FCurveSequence Slide;
 	FCurveHandle SlideCurve;
+
 	// Share of the side column, saved per user
 	float SideShare = 0.3f;
 	TSharedPtr<SBorder> SideHandle;

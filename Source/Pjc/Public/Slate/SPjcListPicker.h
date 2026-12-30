@@ -14,12 +14,16 @@ struct FPjcPickerItem
 {
 	// What the list stores: plugin name, class path, folder path, asset object path
 	FString Value;
+
 	// Shown name, the value when empty
 	FString Label;
+
 	// What it is, e.g. "120 assets", "Texture \u00B7 4.2 MiB"
 	FString Meta;
+
 	// Order before typing (biggest first)
 	int64 Sort = 0;
+
 	// Typed by the user, not found in the project
 	bool bTyped = false;
 };
@@ -66,8 +70,11 @@ class SPjcListPicker final : public SCompoundWidget
 	using FItemPtr = TSharedPtr<FPjcPickerItem>;
 
 	void Refresh();
+
 	void Pick(const FItemPtr& Item);
+
 	FReply OnSearchKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent);
+
 	TSharedRef<ITableRow> OnGenerateRow(FItemPtr Item, const TSharedRef<STableViewBase>& Table);
 
 	TArray<FPjcPickerItem> Items;

@@ -29,8 +29,10 @@ struct FPjcDeleteProgress
 {
 	// assets tried so far (deleted or kept), of all, and the last one
 	TFunction<void(int32 NumTried, int32 NumTotal, const FString& Current)> OnBatch;
+
 	// assets loaded so far, of all, and the last one
 	TFunction<void(int32 NumLoaded, int32 NumTotal, const FString& Current)> OnLoad;
+
 	// after the batches: what is left is tried once more
 	TFunction<void()> OnLeft;
 
@@ -38,6 +40,7 @@ struct FPjcDeleteProgress
 
 	// out: false when the delete could not start, nothing was deleted
 	bool bStarted = false;
+
 	// out: a stop request left assets that the delete had not finished with
 	bool bStopped = false;
 	int32 NumTried = 0;
@@ -66,6 +69,7 @@ struct FPjcScanProgress
 
 	// out: the scan stopped on request
 	bool bCanceled = false;
+
 	// out: assets the scan lists, once the Assets step is done (-1 before)
 	int32 NumAssets = -1;
 };
@@ -75,9 +79,11 @@ class FPjcScanCacheScope
   public:
 
 	FPjcScanCacheScope();
+
 	~FPjcScanCacheScope();
 
 	FPjcScanCacheScope(const FPjcScanCacheScope&) = delete;
+
 	FPjcScanCacheScope& operator=(const FPjcScanCacheScope&) = delete;
 };
 
@@ -89,6 +95,7 @@ class UPjcSubsystem final : public UEditorSubsystem
   public:
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
 	virtual void Deinitialize() override;
 
 #if WITH_EDITOR
@@ -177,6 +184,7 @@ class UPjcSubsystem final : public UEditorSubsystem
 
 	// Assets the last delete (DeleteAssetsUnused, DeleteAssets) could not delete, by package name, and what kept them
 	static const TMap<FName, FPjcKept>& GetLastCleanupKept();
+
 	// Short plain words for usage reason, e.g. "Primary asset Map:L_Main"
 	static FString GetUsageReasonText(const FPjcAssetUsage& Usage);
 
@@ -243,9 +251,11 @@ class UPjcSubsystem final : public UEditorSubsystem
 
 	// Always used classes (scan settings) are excluded classes now: moved there once, returns how many
 	static int32 MoveUsedClassesToExclusions();
+
 	// Exclusions are shared with the team since 3.1 (DefaultEditor.ini). Moves what this user still has in the per user
 	// settings of older versions into the project settings, once. Returns how many entries moved.
 	static int32 MoveExclusionsToProject();
+
 	// Moves the file exclusions of versions before 3.1 (per user) to the project settings, part of MoveExclusionsToProject
 	static int32 MoveFileExclusionsToProject();
 
@@ -410,6 +420,7 @@ class UPjcSubsystem final : public UEditorSubsystem
 		const TArray<FAssetData>& Redirectors,
 		const bool bShowSlowTask = true,
 		const FPjcRedirectorFixOptions& Options = FPjcRedirectorFixOptions {}
+
 	);
 
 	// Redirectors that something besides the scanned assets needs: files that name their old path (C++, Python, config), with
@@ -417,14 +428,18 @@ class UPjcSubsystem final : public UEditorSubsystem
 	// Points a redirector to another asset (repair of a broken one) and saves it. Loaded assets that use it are loaded again,
 	// so they find the new asset. Empty when done, else why not
 	static FString RepointRedirector(const FAssetData& Redirector, const FAssetData& Target);
+
 	// Class of the asset the redirector was saved pointing to, read from its package also when that asset is gone; null when
 	// unknown
 	static UClass* GetRedirectorTargetClass(const FAssetData& Redirector);
+
 	static void
 	GetRedirectorsNeededOutside(const TArray<FAssetData>& Redirectors, TMap<FName, FString>& OutNamedInFiles, TMap<FName, FString>& OutUsedOutside);
+
 	// Redirectors that go with deleted packages: their chain ends at one of them, and only those packages or such redirectors
 	// point through them (chains, redirectors used only by unused assets)
 	static void GetRedirectorsStale(const TSet<FName>& PackagesDeleted, TArray<FAssetData>& Redirectors);
+
 	// Packages a level's actor files reference (UE 4.27 keeps them out of the asset registry), by package the actor files
 	static void GetExternalActorsDependencies(TSet<FName>& OutPackages, TMap<FName, TArray<FName>>* OutActorFiles = nullptr);
 
@@ -513,48 +528,69 @@ class UPjcSubsystem final : public UEditorSubsystem
 
 	// Scanned content roots: "/Game" and mount paths of project plugins when plugin scanning is enabled
 	static TArray<FString> GetProjectRootPaths();
+
 	// Absolute disk folders of scanned content roots
 	static TArray<FString> GetProjectContentDirs();
+
 	static bool FileIsExcluded(const FString& InFile);
+
 	// Why an external file is kept: Engine folder (Localization), Staged folder, Named in source or config, Excluded in settings. Empty when not
 	// kept
 	static FString GetFileKeptReason(const FString& InFile);
+
 	// Non asset file the engine or project reads from content folders (localization, staged folders, named in code or config)
 	static bool FileIsUsedByProject(const FString& InFile);
+
 	static void GetFoldersUsedByProject(TArray<FString>& Folders);
+
 	static void GetSourceAndConfigWords(TSet<FString>& Words);
+
 	// Words of a text: letters, digits, "_" and "-"
 	static void GetWords(const FString& Text, TArray<FString>& Words);
+
 	// A file name of more than one word, e.g. "My Icon", is in source or config. Words: all of source and config
 	static bool FileNameIsInText(const FString& Name, const TSet<FString>& Words);
+
 	// Media source asset that plays the file, or a sequence of images in its folder. None when there is none
 	static FName GetMediaSource(const FString& InFile);
+
 	// Dotted names in source and config files (e.g. GameplayCue.Weapon.Fire), leaving out the config sections that define gameplay tags
 	static void GetSourceAndConfigTagNames(TSet<FName>& Names);
+
 	// Folders the GameplayCue manager finds notifies in: GameplayCueNotifyPaths in the game config, folders game feature
 	// actions add (relative to their plugin), /Game when none is set
 	static void GetGameplayCueNotifyPaths(TArray<FString>& Paths);
+
 	static bool PathIsInsideProject(const FString& InPath);
 
 	// Content of the engine or of a plugin in the engine folder (Fab plugins are installed there too)
 	static bool PathIsEngineContent(const FString& InPath);
+
 	// A project plugin in the project folder. The project can also load plugins from other folders
 	// (AdditionalPluginDirectories): other projects can share those, so they are no project content
 	static bool PluginIsInProject(const IPlugin& Plugin);
 
 	// Content/Developers while Scan settings leave it out: treated as content outside the project, like an ignored plugin
 	static bool PathIsLeftOut(const FString& InPath);
+
 	static bool AssetIsInsideProject(const FAssetData& InAsset);
 
 	static bool FolderIsEmpty(const FString& InPath);
+
 	static bool FolderIsExcluded(const FString& InPath);
+
 	static bool FolderIsEngineGenerated(const FString& InPath);
+
 	static bool FolderIsExternal(const FString& InPath);
+
 	// The map an actor or object file belongs to ('/Game/__ExternalActors__/Maps/Main/A/BC/Hash' is of '/Game/Maps/Main'),
 	// None when that map does not exist
 	static FName GetExternalOwner(const FName External);
+
 	static void GetSourceAndConfigFiles(TSet<FString>& Files);
+
 	static void GetAssetsDependencies(TSet<FAssetData>& Assets, const TSet<FName>& PackagesNotFollowed = {});
+
 	// Used labels with "Label Assets In My Directory", those whose cook rule packages their folder, and assets they
 	// list explicitly (asset package -> label package)
 	static void GetFolderLabels(
@@ -564,51 +600,77 @@ class UPjcSubsystem final : public UEditorSubsystem
 		TSet<FName>& OutFolderLabelsPackaged,
 		TMap<FName, FName>& OutLabelAssets
 	);
+
 	static void ComputeAssetsUsed(
 		TArray<FAssetData>& OutUsed,
 		TArray<FAssetData>& OutFolderLabelOnly,
 		TMap<FName, FPjcAssetUsage>& OutUsage,
 		const bool bShowSlowTask
 	);
+
 	static void ShowNotification(const FString& Msg, const SNotificationItem::ECompletionState State, const float Duration);
+
 	// Source control provider is set up, or repository files (.git, .svn, ...) found next to project or above it
 	static bool ProjectHasVersionControl();
+
 	// Added to every delete confirmation, plain words for everyone (not only programmers)
 	static FString GetDeleteWarning();
+
 	static void ShowNotificationWithOutputLog(const FString& Msg, const SNotificationItem::ECompletionState State, const float Duration);
+
 	static void ShaderCompilationEnable();
+
 	static void ShaderCompilationDisable();
+
 	static void OpenPathInFileExplorer(const FString& InPath);
+
 	static void OpenAssetEditor(const FAssetData& InAsset);
+
 	static void OpenSizeMapViewer(const TArray<FAssetData>& InAssets);
+
 	static void OpenReferenceViewer(const TArray<FAssetData>& InAssets);
+
 	static void OpenAssetAuditViewer(const TArray<FAssetData>& InAssets);
+
 	static void TryOpenFile(const FString& InPath);
+
 	static FString GetPathExternalActors();
+
 	static FString GetPathExternalObjects();
 
 	static FAssetToolsModule& GetModuleAssetTools();
+
 	static FAssetRegistryModule& GetModuleAssetRegistry();
+
 	static FContentBrowserModule& GetModuleContentBrowser();
+
 	static FPropertyEditorModule& GetModulePropertyEditor();
 
   private:
 
 	// project changes since the last scan
 	void OnAssetAddedEvent(const FAssetData& Asset);
+
 	void OnAssetRemovedEvent(const FAssetData& Asset);
+
 	void OnAssetRenamedEvent(const FAssetData& Asset, const FString& OldObjectPath);
+
 	void OnPackageSavedEvent(const FString& Filename, UObject* Package);
+
 	static bool IsProjectChange(const FName Package);
+
 	FDelegateHandle AssetAddedHandle;
 	FDelegateHandle AssetRemovedHandle;
 	FDelegateHandle AssetRenamedHandle;
 	FDelegateHandle PackageSavedHandle;
+
 	void OnPackageDirtyEvent(UPackage* Package);
+
 	FDelegateHandle PackageDirtyHandle;
 
 	// Assets of the scanned roots, one per package, redirectors included: reference chains and roots go through them
 	static void GetAssetsScanned(TArray<FAssetData>& Assets);
+
 	// Reads source and config files once for GetAssetsIndirect and GetAssetsInNamedFolders
 	static void SearchSourceAndConfig(
 		TArray<FAssetData>& Assets,
@@ -616,42 +678,61 @@ class UPjcSubsystem final : public UEditorSubsystem
 		TArray<FPjcAssetIndirectInfo>& FolderInfos,
 		const bool bShowSlowTask
 	);
+
 	// Packages of GetProjectRedirectors
 	static void GetPackagesRedirector(TSet<FName>& Packages);
+
 	// Localized copies (L10N) of the redirectors that are redirectors too: they are fixed together
 	static void AddLocalizedRedirectors(TArray<FAssetData>& Redirectors);
+
 	// Adds redirects for the old paths of the redirectors to Config/DefaultEngine.ini ([CoreRedirects]) and to this session,
 	// how many redirectors got one. False when the file could not be written: nothing was added
 	static bool AddCoreRedirects(const TArray<UObjectRedirector*>& Redirectors, int32& OutNum);
+
 	// Why a redirector cannot be deleted now (checked out by someone else, not at the latest revision) and what to do, empty
 	// when it can
 	static FString GetRedirectorDeleteBlock(const FName Package, FString& OutHint);
+
 	// Why a package does not load when its file name differs from the asset name only in letter case, empty otherwise
 	static FString GetCaseMismatch(const FName Package);
+
 	// Asset registry ready, asset editors closed, unsaved assets saved
 	static bool PrepareDelete();
+
 	// Takes the next assets that no asset on the list references, or a circle when there are none. Ends at the number of
 	// assets or at their size on disk
 	// @return false for a circle, its assets only go together
 	static bool BucketFill(TArray<FAssetData>& AssetsUnused, TArray<FAssetData>& Bucket, const int32 BucketSize);
+
 	static int32 DeleteAssetsReferencedByFolderLabels(const TArray<FAssetData>& Assets);
+
 	static int32 DeleteAssetsHeldByEachOther(const TArray<FAssetData>& Assets, FPjcDeleteProgress* Progress);
+
 	// OutHolders: by object path, class and path of what holds it
 	static void RemoveAssetsHeldOutside(TArray<UObject*>& Assets, TMap<FString, FString>* OutHolders = nullptr);
+
 	// Why an asset no live object holds was not deleted: the first saved asset that references it
 	static FPjcKept GetKeptReason(const FName& PackageName);
+
 	// Label with "Label Assets In My Directory" in the package, null when there is none
 	static const UPrimaryAssetLabel* GetFolderLabel(const FName& PackageName);
+
 	// The cook packages every asset in the label's folder: Always Cook or a Development Always rule, label type not editor only
 	static bool FolderLabelIsPackaged(const UPrimaryAssetLabel& Label);
+
 	// Class names that exclude settings make used: excluded by user (exact), always used classes and cinematic classes (derived)
 	static void GetClassNamesExcludedBy(TSet<FName>& OutUserExcluded, TSet<FName>& OutUsedClasses, TSet<FName>& OutCinematic);
+
 	static FString
 	GetExcludedDetail(const FAssetData& Asset, const TSet<FName>& UserExcluded, const TSet<FName>& UsedClasses, const TSet<FName>& Cinematic);
+
 	static FString GetPrimaryDetail(const FAssetData& Asset);
+
 	// Exclusion rule that matches the asset (excluded classes match exactly and must be loaded), false when none does
 	static bool GetExclusion(const FAssetData& Asset, FPjcExclusion& OutExclusion);
+
 	static FString GetEngineReferencedDetail(const FAssetData& Asset);
+
 	// Loads the assets of a batch. False when some did not load, or the user stopped it
 	// @param bCanSplit little free memory ends the loading early. OutRest: the assets that are not in the batch then
 	static bool BucketPrepare(
@@ -662,8 +743,10 @@ class UPjcSubsystem final : public UEditorSubsystem
 		bool& bOutCanceled,
 		const TFunction<bool(int32 NumLoaded, const FString& Current)>& OnLoad
 	);
+
 	// Takes out the assets that something outside the list references on disk: the engine deletes none of a list then
 	// @param CanIgnore says which referencers do not count
 	static void RemoveAssetsHeldOnDisk(TArray<UObject*>& Assets, const TFunction<bool(FName)>& CanIgnore = nullptr);
+
 	static int32 BucketDelete(const TArray<UObject*>& LoadedAssets);
 };

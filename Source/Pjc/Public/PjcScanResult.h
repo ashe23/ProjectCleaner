@@ -160,6 +160,7 @@ struct FPjcScanResult
 
 	// Assets the user marked unused that are unused now: the marked assets, then the assets only they kept
 	TSet<FName> MarkedUnused;
+
 	// of those, the marked ones themselves (Scan settings, Marked unused)
 	TSet<FName> MarkedUnusedRoots;
 

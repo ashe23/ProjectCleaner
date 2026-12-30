@@ -16,10 +16,12 @@ namespace PjcTabs
 
 	// Tabs of the Project Cleaner window, for links from windows outside the tools (Clean project)
 	void SetMain(const TSharedPtr<FTabManager>& Tabs);
+
 	TWeakPtr<FTabManager> GetMain();
 
 	// A Scan or Clean project window is open: the tool content behind it is greyed
 	void SetWindowOpen(const bool bOpen);
+
 	bool IsWindowOpen();
 
 	// Shows the asset in the Inspector
@@ -36,6 +38,7 @@ namespace PjcTabs
 
 	// Shows the assets the last delete could not remove: Issues, Delete failed
 	void ShowNotDeleted(const TWeakPtr<FTabManager>& Tabs);
+
 	// Selects the assets in Assets
 	void SelectAssets(const TWeakPtr<FTabManager>& Tabs, const TArray<FName>& Packages);
 }	// namespace PjcTabs

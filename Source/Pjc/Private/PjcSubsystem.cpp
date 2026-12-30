@@ -3129,11 +3129,7 @@ bool UPjcSubsystem::PrepareDelete() {
 	if (!KnowsReferences()) return false;
 
 	if (!CloseAssetEditors()) {
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete unused assets while asset editors are open."));
-		// clang-format off
-		UE_LOG(LogProjectCleaner, Warning, TEXT("Close all asset editors and try again. ")
-			TEXT("See Output Log for details."));
-		// clang-format on
+		UE_LOG(LogProjectCleaner, Warning, TEXT("Cannot delete while asset editors are open. Close them and try again."));
 		return false;
 	}
 

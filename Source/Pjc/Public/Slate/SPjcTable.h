@@ -19,18 +19,24 @@ class STableViewBase;
 struct FPjcTableColumn
 {
 	FString Label;
+
 	// share of the free width, used while FixedWidth is 0
 	float Fill = 1.0f;
 	float FixedWidth = 0.0f;
+
 	// sizes and counts: right aligned, mono font
 	bool bNumber = false;
 	bool bMuted = false;
+
 	// right aligned text (numbers always are)
 	bool bRight = false;
+
 	// a path: the start is trimmed, the full path shows in its tooltip
 	bool bPath = false;
+
 	// a bar of the row's share in place of text
 	bool bBar = false;
+
 	// the row's lead widget (a step mark) in place of text
 	bool bLead = false;
 };
@@ -43,15 +49,19 @@ struct FPjcTableRow
 	const FSlateBrush* Icon = nullptr;
 	FLinearColor IconColor = FLinearColor::White;
 	FString Prefix;
+
 	// 0 to 1, for a bar column
 	float Share = 0.0f;
 	FString ToolTipTitle;
 	FString ToolTip;
 	FString ToolTipMore;
+
 	// color of the text cells that are not muted
 	TAttribute<FSlateColor> TextColor = FSlateColor::UseForeground();
+
 	// the running row: a marked background with an accent edge
 	TAttribute<bool> Marked;
+
 	// widget of a lead column
 	TFunction<TSharedRef<SWidget>()> MakeLead;
 };
@@ -65,9 +75,11 @@ struct FPjcTable
 	TArray<FPjcTableColumn> Columns;
 	TArray<FPjcTableRow> Rows;
 	int32 NumVisible = 5;
+
 	// as high as NumVisible rows also with fewer rows (lists side by side)
 	bool bFixedHeight = false;
 	bool bHeader = true;
+
 	// e.g. 3 assets and 9.60 MiB
 	FString Total;
 	FString TotalValue;
@@ -133,7 +145,9 @@ class SPjcFitText final : public SLeafWidget
 		const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled
 	) const override;
+
 	virtual FVector2D ComputeDesiredSize(float) const override;
+
 	virtual bool ComputeVolatility() const override;
 
   private:

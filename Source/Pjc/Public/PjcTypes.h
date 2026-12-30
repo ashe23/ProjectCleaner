@@ -197,19 +197,26 @@ struct FPjcRedirectorFixResult
 {
 	// Assets that used a redirector and were resaved
 	int32 NumResaved = 0;
+
 	// Redirector packages deleted
 	TArray<FName> Deleted;
+
 	// Assets that use a redirector and could not be resaved, and why
 	TMap<FName, FString> NotResaved;
+
 	// Redirector packages that stay, and why
 	TMap<FName, FString> Kept;
+
 	// What to do about each redirector that stays
 	TMap<FName, FString> KeptHints;
+
 	// Of those, the ones revision control keeps: the redirector or an asset that uses it is checked out by someone else
 	// or not at the latest revision. A fix again works only after that changes
 	TSet<FName> KeptRevisionControl;
+
 	// Redirectors whose old path now resolves through a redirect in Config/DefaultEngine.ini
 	int32 NumRedirects = 0;
+
 	// Folders the fix left empty and deleted
 	int32 NumFoldersDeleted = 0;
 };
@@ -220,11 +227,14 @@ struct FPjcRedirectorFixOptions
 	// Keep the old paths that C++, Python or config files name working: add redirects to Config/DefaultEngine.ini
 	// ([CoreRedirects]), then fix those redirectors too. Off: they stay
 	bool bAddRedirects = false;
+
 	// Delete the folders the fix leaves empty
 	bool bDeleteEmptyFolders = false;
+
 	// Keep redirectors files name or content outside the scan uses. Only Clean project skips it: the redirectors it removes point
 	// to deleted assets, nothing can need them
 	bool bCheckNeeded = true;
+
 	// Redirectors whose target is missing: the assets that use them are resaved with the reference empty (it already loads
 	// empty), then the redirectors go. Off: they stay with their users
 	bool bClearBroken = false;

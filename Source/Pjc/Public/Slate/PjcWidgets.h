@@ -50,6 +50,7 @@ namespace PjcWidgets
 
 	// The preview of an asset as the Content Browser shows it: the one saved in its file. It fills its box
 	TSharedPtr<FAssetThumbnailPool> MakeThumbnailPool();
+
 	TSharedRef<SWidget> MakeThumbnail(const FAssetData& Asset, const TSharedPtr<FAssetThumbnailPool>& Pool);
 
 	// Tooltip with a bold title, the text, and optional muted lines
@@ -83,6 +84,7 @@ namespace PjcWidgets
 
 	// Position of a window with a new size: the same center as before, fully on the screen
 	FVector2D GetSameCenter(const FSlateRect& Before, const FVector2D& Size, const FSlateRect& Screen);
+
 	// Gives a window the size for its new content. An open window keeps its center
 	void ResizeForContent(const TSharedRef<SWindow>& Window, const FVector2D& ContentSize);
 
@@ -93,6 +95,7 @@ namespace PjcWidgets
 		TAttribute<FString> Value;
 		FString Label;
 		FString ToolTip;
+
 		FName Color = TEXT("ProjectCleaner.Color.Strong");
 	};
 
@@ -103,6 +106,7 @@ namespace PjcWidgets
 	// A tab above a list: the label, the count in a pill, a line below the open one
 	TSharedRef<SWidget>
 	MakeTab(const FString& Label, const int32 Num, const TAttribute<bool>& bOn, TFunction<void()> OnClick, const FString& ToolTip = FString {});
+
 	// A row of tabs with the line that divides it from the list
 	TSharedRef<SWidget> MakeTabStrip(const TArray<TSharedRef<SWidget>>& Tabs, const float PadLeft = 0.0f);
 
@@ -121,6 +125,7 @@ namespace PjcWidgets
 
 	// Name of an Assets set (Unused), and the word lists use (unused, to review)
 	FString GetSetLabel(const EPjcAssetSet Set);
+
 	FString GetSetWord(const EPjcAssetSet Set);
 
 	FSlateFontInfo GetFontMono(const int32 Size);
@@ -169,6 +174,7 @@ namespace PjcWidgets
 
 	// Menu entry that runs OnClick, greyed out when not enabled
 	void AddMenuEntry(FMenuBuilder& Menu, const EPjcMenuIcon Icon, const FString& Label, const FString& ToolTip, TFunction<void()> OnClick);
+
 	void AddMenuEntry(
 		FMenuBuilder& Menu,
 		const EPjcMenuIcon Icon,

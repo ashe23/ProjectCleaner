@@ -32,11 +32,16 @@ class SPjcScanWindow final : public SCompoundWidget
 
 	// runs the scan, the window drawn between its steps
 	void StartScan();
+
 	// the running step, or how the scan ended
 	FString GetStatus() const;
+
 	void Close() const;
+
 	float GetPercent() const;
+
 	bool IsCanceled() const;
+
 	static void PumpUi();
 
 	TWeakPtr<SWindow> Window;

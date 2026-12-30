@@ -18,15 +18,20 @@ struct FPjcCleanResult
 	int64 SizeFreed = 0;
 	int32 NumFoldersRemoved = 0;
 	int32 NumRedirectorsRemoved = 0;
+
 	// stopped after a batch, with the unused assets left
 	bool bStopped = false;
 	int32 NumLeft = 0;
+
 	// force deleted from disk, the editor still holds them
 	int32 NumInMemory = 0;
+
 	// what was not deleted, and why
 	TMap<FName, FPjcKept> Kept;
+
 	// used by now, not deleted
 	TArray<FName> Skipped;
+
 	// still on disk, they reference a deleted asset
 	TArray<FName> Broken;
 
@@ -52,6 +57,7 @@ class SPjcCleanWindow final : public SCompoundWidget
 	// Shows the window as a modal window over the active one
 	// @param bLastResult opens on the result of the last Clean project of this editor session, when there is one
 	static void Open(const bool bLastResult = false);
+
 	// Numbers of the last Clean project of this editor session
 	// @return false when there was none
 	static bool GetLastResult(int32& OutDeleted, int32& OutNotDeleted);
@@ -67,33 +73,48 @@ class SPjcCleanWindow final : public SCompoundWidget
 
 	// Shows the current step, the window gets the size of its content
 	void Rebuild();
+
 	FPjcWindowView MakeConfirm();
+
 	// What must be done before the delete: a scan, a save. Not set when nothing is in the way
 	TOptional<FPjcWindowView> MakeFirst();
+
 	FPjcWindowView MakeRun();
+
 	FPjcWindowView MakeDone();
+
 	// The assets, their folders and their classes, as tabs
 	TSharedRef<SWidget> MakeWhat();
+
 	static TSharedRef<SWidget> MakeTotals(const TArray<TPair<FString, FPjcOverview::FTotal>>& Totals, const int64 Size, const bool bFolders);
+
 	// Why assets were not deleted: how many for each reason, with the next step
 	TSharedRef<SWidget> MakeReasons() const;
 
 	// No unused assets and no empty folders in the plan
 	bool IsNothingToDelete() const;
+
 	void ScanAgain();
+
 	void Run();
+
 	void ForceDelete();
+
 	void SetStep(const int32 Step, const FString& Current);
+
 	static void PumpUi();
+
 	void Close();
 
 	TWeakPtr<SWindow> Window;
 	EPhase Phase = EPhase::Confirm;
 	FPjcCleanPlan Plan;
 	TMap<FName, int64> Sizes;
+
 	// without version control the user must agree first
 	bool bAgreed = false;
 	int32 Tab = 0;
+
 	// a modal window blocks the editor, so the log opens after it closes
 	bool bOpenLogOnClose = false;
 

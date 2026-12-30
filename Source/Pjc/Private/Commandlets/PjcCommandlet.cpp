@@ -132,13 +132,8 @@ int32 UPjcCommandlet::Main(const FString& Params) {
 	if (bDeleteFilesExternal) Changing.Add(TEXT("-delete_files_external"));
 	if (bDeleteFilesCorrupted) Changing.Add(TEXT("-delete_files_corrupted"));
 	if (bScanOnly && Changing.Num() > 0) {
-		UE_LOG(
-			LogProjectCleanerCLI,
-			Error,
-			TEXT("-scan_only changes nothing, but %s %s files. Remove one of them. Nothing was done."),
-			*FString::Join(Changing, TEXT(", ")),
-			Changing.Num() == 1 ? TEXT("changes") : TEXT("change")
-		);
+		const FString Switches = FString::Join(Changing, TEXT(", ")) + (Changing.Num() == 1 ? TEXT(" changes") : TEXT(" change"));
+		UE_LOG(LogProjectCleanerCLI, Error, TEXT("-scan_only changes nothing, but %s files. Nothing was done."), *Switches);
 		return 2;
 	}
 

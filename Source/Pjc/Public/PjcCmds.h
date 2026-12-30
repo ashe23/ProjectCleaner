@@ -10,6 +10,7 @@ class FPjcCmds final : public TCommands<FPjcCmds>
   public:
 
 	FPjcCmds();
+
 	virtual void RegisterCommands() override;
 
 	// Tabs

@@ -29,6 +29,7 @@ class SPjcScanSettings final : public SCompoundWidget
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+
 	virtual ~SPjcScanSettings() override;
 
 	// What a list can hold (IgnoredPlugins, UsedClasses, ExcludedClasses, ExcludedFolders, ExcludedAssets), from the
@@ -44,12 +45,16 @@ class SPjcScanSettings final : public SCompoundWidget
 	using FDraftList = TArray<FString> FPjcScanDraft::*;
 
 	void Rebuild();
+
 	void RequestRebuild();
+
 	void OnScanFinished();
 
 	TSharedRef<SWidget> MakeHeader();
+
 	// Asks, then sets every setting to the plugin default, saves and scans
 	static void ConfirmReset();
+
 	// A row with words in place of a control, e.g. No plugins
 	TSharedRef<SWidget> MakeNoteRow(const FString& Label, const FString& Note, const FString& Description, const FString& More) const;
 	struct FRow
@@ -57,23 +62,31 @@ class SPjcScanSettings final : public SCompoundWidget
 		FString Label;
 		FString Value;
 		TSharedPtr<SWidget> Control;
+
 		// Before the value
 		TSharedPtr<SWidget> Extra;
 		TSharedPtr<SToolTip> ToolTip;
+
 		// Edited, not scanned yet: marked
 		bool bEdited = false;
 		bool bDim = false;
 		float Indent = 0.0f;
+
 		// Shows or hides the rows under it, with an arrow before the label
 		FSimpleDelegate OnFold;
 		bool bOpen = false;
 	};
 	static TSharedRef<SWidget> MakeRow(const FRow& Row);
+
 	static TSharedRef<SWidget> MakeSection(const FString& Title, const FString& ToolTip, const TSharedRef<SWidget>& Content);
+
 	TSharedRef<SWidget>
 	MakeFixedRow(const FString& Label, const int32 Num, const FString& What, const FString& Description, const FString& Extra = FString {}) const;
+
 	TSharedRef<SWidget> MakeSwitchRow(const FString& Label, FDraftFlag Flag, const int32 Num, const FString& Description, const FString& More);
+
 	TSharedRef<SWidget> MakeListRows(const FName Id, const FString& Label, FDraftList List, const FString& Placeholder, const FString& Description);
+
 	// Entries of an open list that match its search
 	void FillEntries(const FName Id, FDraftList List, const TSharedRef<SVerticalBox>& Rows);
 

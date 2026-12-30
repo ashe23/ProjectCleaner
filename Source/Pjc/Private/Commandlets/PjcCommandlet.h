@@ -42,16 +42,23 @@ class UPjcCommandlet : public UCommandlet
   public:
 
 	UPjcCommandlet();
+
 	virtual int32 Main(const FString& Params) override;
 
   private:
 
 	void ParseCommandLinesArguments(const FString& Params);
+
 	FCleanupStats StatsCollect(const bool bPrintLists, const FString& ReportField);
+
 	void StatsPrint(const FCleanupStats& Stats);
+
 	void ListPrint(const FString& Title, const TArray<FAssetData>& Assets);
+
 	void ListPrint(const FString& Title, const TArray<FString>& Items);
+
 	void ReportInit();
+
 	// False when the file could not be written
 	bool ReportWrite(const FString& Result) const;
 

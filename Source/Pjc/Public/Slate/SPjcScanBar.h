@@ -18,6 +18,7 @@ class SPjcScanBar final : public SCompoundWidget
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+
 	virtual ~SPjcScanBar() override;
 
 	// Scans the project for every tool. Asks to save unsaved assets first, the scan reads them from disk. The Scan window
@@ -36,13 +37,22 @@ class SPjcScanBar final : public SCompoundWidget
 	static TSharedRef<SWidget> MakeButtonLabel(const FString& Text);
 
 	FReply OnScanClicked() const;
+
 	FReply OnRescanClicked() const;
+
 	EVisibility GetScanVisibility() const;
+
 	EVisibility GetRescanVisibility() const;
+
 	FSlateColor GetStatusColor() const;
+
 	FReply OnCleanClicked() const;
+
 	FText GetStatusText() const;
+
 	FText GetStatusToolTip() const;
+
 	bool IsCleanEnabled() const;
+
 	FText GetCleanToolTip() const;
 };

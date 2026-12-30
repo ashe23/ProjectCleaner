@@ -44,13 +44,18 @@ class SPjcClassBar final : public SCompoundWidget
 
 	// Classes of the list. Picks of classes that are gone are dropped
 	void SetItems(const TArray<FPjcClassBarItem>& Items);
+
 	// Whether assets of the class are listed
 	bool IsShown(const FName ClassName) const;
+
 	// Every class on again, without telling the owner
 	void Reset();
+
 	// A click on a row, or on "All classes" for an empty label
 	void Toggle(const FString& Label);
+
 	void SetSearch(const FString& InSearch);
+
 	// Rows that match the search
 	TArray<FRow> GetRows() const;
 
@@ -59,18 +64,23 @@ class SPjcClassBar final : public SCompoundWidget
 	bool IsRowOn(const FString& Label) const {
 		return !bNone && (Picked.Num() == 0 || Picked.Contains(Label));
 	}
+
 	void RebuildRows();
+
 	TSharedRef<SWidget> MakeRow(const FRow& Row);
 
 	FSimpleDelegate OnChanged;
+
 	// By name
 	TArray<FRow> Rows;
 	TMap<FName, FString> Labels;
 	int32 NumAssets = 0;
 	FString Search;
 	TSharedPtr<SVerticalBox> RowsBox;
+
 	// Rows turned on; empty with bNone false: every class is on
 	TSet<FString> Picked;
+
 	// Every class turned off
 	bool bNone = false;
 };

@@ -20,16 +20,23 @@ class SPjcTabMain final : public SCompoundWidget
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow);
+
 	virtual ~SPjcTabMain() override;
 
   private:
 
 	int32 GetWidgetIndex() const;
+
 	FText GetWidgetWarningText() const;
+
 	TSharedRef<SDockTab> OnTabAssetsUnusedSpawn(const FSpawnTabArgs& Args) const;
+
 	TSharedRef<SDockTab> OnTabIssuesSpawn(const FSpawnTabArgs& Args) const;
+
 	TSharedRef<SDockTab> OnTabInspectorSpawn(const FSpawnTabArgs& Args) const;
+
 	void CreateMenuBarTabs(FMenuBuilder& MenuBuilder, const TSharedPtr<FTabManager> TabManagerPtr);
+
 	void CreateMenuBarSettings(FMenuBuilder& MenuBuilder);
 
 	TSharedPtr<FUICommandList> Cmds;

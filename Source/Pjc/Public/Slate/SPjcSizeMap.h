@@ -29,6 +29,7 @@ class SPjcSizeMap final : public SLeafWidget
 
 	// Folder to show; Result must stay alive while shown (the shared scan result)
 	void SetFolder(const FPjcScanResult* InResult, const TSharedPtr<FPjcUnusedFolder>& InFolder, const bool bInAreaAll, const EPjcAssetSet InSet);
+
 	void SetSelected(const TSet<int32>& InSelected);
 
 	virtual int32 OnPaint(
@@ -40,10 +41,15 @@ class SPjcSizeMap final : public SLeafWidget
 		const FWidgetStyle& InWidgetStyle,
 		bool bParentEnabled
 	) const override;
+
 	virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
+
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
 	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
 	virtual FReply OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
 	virtual void OnMouseLeave(const FPointerEvent& MouseEvent) override;
 
   private:
@@ -61,6 +67,7 @@ class SPjcSizeMap final : public SLeafWidget
 		FVector2D Size = FVector2D::ZeroVector;
 		ECellKind Kind = ECellKind::Asset;
 		int32 Depth = 0;
+
 		// Folder cell: the deepest folder of a one-child chain
 		TSharedPtr<FPjcUnusedFolder> Folder;
 		FString Label;
@@ -81,9 +88,13 @@ class SPjcSizeMap final : public SLeafWidget
 	};
 
 	void GetItems(const FPjcUnusedFolder& Folder, TArray<FItem>& OutItems) const;
+
 	void LayoutFolder(const FPjcUnusedFolder& Folder, const FVector2D& Position, const FVector2D& Size, const int32 Depth) const;
+
 	void UpdateLayout(const FVector2D& Size) const;
+
 	int32 FindCell(const FVector2D& LocalPosition) const;
+
 	FText GetHoverText() const;
 
 	FPjcOnMapFolder OnFolderClicked;

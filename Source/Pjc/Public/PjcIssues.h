@@ -28,15 +28,19 @@ enum class EPjcRedirectorState : uint8
 struct FPjcRedirectorInfo
 {
 	FAssetData Asset;
+
 	// Package it points to, None when not known
 	FName Target;
+
 	// The real asset at the end of a chain (redirector to redirector), and the redirectors on the way
 	FName FinalTarget;
 	TArray<FName> Via;
 	bool bTargetExists = true;
+
 	// Assets of the scan that point through it (redirectors left out)
 	TArray<FName> UsedBy;
 	EPjcRedirectorState State = EPjcRedirectorState::NotReferenced;
+
 	// Why it must stay: the file and line that name it, or what outside the scan uses it
 	FString KeptBy;
 
@@ -52,5 +56,6 @@ namespace PjcIssues
 	void GetRedirectors(const FPjcScanResult& Result, TArray<FPjcRedirectorInfo>& OutRedirectors);
 
 	FString GetStateName(const EPjcRedirectorState State);
+
 	FString GetStateDescription(const EPjcRedirectorState State);
 }	// namespace PjcIssues

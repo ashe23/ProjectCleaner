@@ -116,44 +116,66 @@ class FPjcTestFixture
 	static constexpr int32 NumBulkAssets = 25;
 
 	static bool IsTestHost();
+
 	// Removes a test's own content folder (long package path, e.g. /Game/PjcSaveFirst). UE 4.27 on Linux: files only,
 	// the empty folder stays (its directory watcher logs an error when a watched folder goes; the dev tool removes
 	// test folders before the next fixture)
 	static void DeleteTestFolder(const FString& LongPackagePath);
+
 	// Coverage for the dev tool's test run: a feature case that ran, or why it was skipped (the feature is not in this
 	// engine or project). The table lists every case by engine.
 	static void Case(FAutomationTestBase& Test, const TCHAR* Name, const FString& SkippedWhy = FString {});
+
 	static FString RootPath();
+
 	static FString LocalizedRootPath();
+
 	// Name of the local collection PAL_Collection names
 	static FName CollectionName();
+
 	// EditorValidatorBase, null when DataValidation is not loaded
 	static UClass* ValidatorBaseClass();
+
 	// GameplayCueNotify_Static, null when GameplayAbilities is not loaded
 	static UClass* CueNotifyClass();
+
 	static FString PluginRootPath();
+
 	static FString FeatureRootPath();
+
 	// asset in the project's Splash folder (outside the fixture root)
 	static FString SplashPackage();
+
 	// asset in the project's MSPresets folder (outside the fixture root)
 	static FString PresetPackage();
+
 	// asset at a path sample content of the engine names (outside the fixture root): CR_Mannequin_Body
 	static FString EngineNamedPackage();
+
 	// engine content of this engine references EngineNamedPackage
 	static bool HasEngineNamed();
+
 	static FString IndirectConfigFile();
+
 	static FString PythonFile();
+
 	static FString PlatformConfigFile();
+
 	// an editor module of a plugin nothing enables (no build compiles it), and an editor config file
 	static FString EditorCodePluginDir();
+
 	static FString EditorConfigFile();
+
 	static FString FeatureConfigFile();
+
 	// a source file of the host game module, kept out of builds with #if 0
 	static FString GameCodeFile();
+
 	// a project plugin with a game module nothing enables: source and config file
 	static FString GameCodePluginDir();
 
 	FPjcTestFixture();
+
 	~FPjcTestFixture();
 
 	// Creates all fixture content and applies exclude settings. Adds test errors on failure.
@@ -173,43 +195,64 @@ class FPjcTestFixture
 	void Keep();
 
 	FString ObjectPath(const FString& Name) const;
+
 	FString PackageFile(const FString& Name) const;
 
 	TArray<FString> UsedNames(const bool bScanPlugins) const;
+
 	TArray<FString> UnusedNames(const bool bScanPlugins) const;
+
 	// redirectors are in neither list above, cleanups leave them (R_ToUnused goes with its unused target)
 	TArray<FString> RedirectorNames() const;
+
 	// in UsedNames too: cleanup keeps them
 	TArray<FString> ReviewNames() const;
+
 	// GameplayCue cases were made (GameplayAbilities loaded)
 	bool HasCues() const {
 		return bCues;
 	}
+
 	TArray<FString> PrimaryNames() const;
+
 	TArray<FString> ExcludedNames() const;
+
 	TArray<FString> EmptyFolders() const;
+
 	FString ExternalFile() const;
+
 	FString ExternalExcludedFile() const;
+
 	FString CorruptedFile() const;
 
 	// Lyra layout files and folders that cleanup must leave untouched
 	TArray<FString> LyraKeptFiles() const;
+
 	// Project relative paths the dev tool removes after commandlet tests
 	TArray<FString> LyraCleanupPaths() const;
 
   private:
 
 	bool CreateAssets(FAutomationTestBase& Test);
+
 	bool CreateLyraAssets(FAutomationTestBase& Test);
+
 	// Open world level L_Open in the game feature plugin: what its actors and data layers use. Each part only where its
 	// feature exists (World Partition, data layer assets, PCG, MetaSound), reported as feature cases
 	UWorld* CreateOpenWorld(FAutomationTestBase& Test, TArray<UPackage*>& OutPackages);
+
 	void CreateFiles(const bool bCreateCorruptedFile);
+
 	void CreateLyraFiles();
+
 	void ApplyExcludeSettings();
+
 	static bool CreateCollection(const FString& ObjectPath);
+
 	static void DestroyCollection();
+
 	static void RefreshAssetManager();
+
 	void RestoreSettings();
 
 	TMap<FString, FString> PackageNames;   // short name -> long package name
@@ -218,6 +261,7 @@ class FPjcTestFixture
 	TArray<UPackage*> Packages;
 	bool bLyraLayout = false;
 	bool bCues = false;
+
 	// made by CreateOpenWorld, used and unused when scanning plugins
 	TArray<FString> OpenUsed;
 	TArray<FString> OpenUnused;

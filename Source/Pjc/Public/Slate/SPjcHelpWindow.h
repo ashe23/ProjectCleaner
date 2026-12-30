@@ -48,11 +48,15 @@ class SPjcReportWindow final : public SCompoundWidget
 
 	// What a report can include, as text
 	static FString GetScanSettingsText();
+
 	static FString GetLastScanText();
+
 	// Project Cleaner lines of this editor's log, at most MaxLines of the newest
 	static FString GetLogText(const int32 MaxLines = 40);
+
 	// Call stack of the newest crash in Saved/Crashes when Project Cleaner is in it, empty otherwise
 	static FString GetLastCrashText();
+
 	// The user and machine name become <user> and <machine>; asset paths become <asset> when asked
 	static FString HidePrivate(const FString& Text, const bool bUser, const bool bAssetPaths);
 
@@ -62,6 +66,7 @@ class SPjcReportWindow final : public SCompoundWidget
   private:
 
 	void OpenIssue() const;
+
 	void SaveAsFile() const;
 
 	FString Title;

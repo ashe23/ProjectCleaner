@@ -35,6 +35,7 @@ namespace PjcConstants
 	static constexpr int32 BucketSize = 100;
 	static const FName EmptyTagName {TEXT("PjcEmptyTag")};
 	static const TSet<FString> AssetFileExtensions {TEXT("umap"), TEXT("uasset")};
+
 	// files of the engine in a content folder: assets, their data files, collections
 	static const TSet<FString>
 		EngineFileExtensions {TEXT("umap"), TEXT("uasset"), TEXT("uexp"), TEXT("ubulk"), TEXT("uptnl"), TEXT("upayload"), TEXT("collection")};

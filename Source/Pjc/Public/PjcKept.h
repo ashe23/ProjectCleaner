@@ -36,20 +36,26 @@ enum class EPjcKeptCause : uint8
 struct FPjcKept
 {
 	EPjcKeptCause Cause = EPjcKeptCause::None;
+
 	// CheckedOut: the users, may be empty. UsedByBlocked, UsedByReadOnly, Referenced: the package. InMemory: class and path of the object
 	FString Holder;
 
 	// Force delete cannot remove these
 	bool IsVersionControl() const;
+
 	bool IsReadOnly() const;
+
 	bool CanForceDelete() const;
 
 	// "Checked out by anna"
 	FString GetText() const;
+
 	// The same inside a sentence, with the full path of the holder: for the log, which CI scripts read
 	FString GetLogText() const;
+
 	// One line for all assets with this cause: "Checked out by others"
 	FString GetGroupText() const;
+
 	// "Wait for the check-in, then clean again"
 	FString GetToDo() const;
 };

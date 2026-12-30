@@ -23,6 +23,7 @@ struct FPjcInspectorItem
 		Place,
 	};
 	EKind Kind = EKind::Asset;
+
 	// Keeps it open and selected when the list is built again
 	FString Key;
 	bool bOpen = false;
@@ -36,6 +37,7 @@ struct FPjcInspectorItem
 	int32 Link = INDEX_NONE;
 	FString Property;
 	bool bInGroup = false;
+
 	// Place: its index, INDEX_NONE for the text why there is none
 	int32 Place = INDEX_NONE;
 };
@@ -60,17 +62,23 @@ class SPjcInspectorList final : public SCompoundWidget
 
 	// Reading found places
 	void Refresh();
+
 	void SetSearch(const FString& InSearch);
+
 	void SetByProperty(const bool bByProperty);
+
 	void Toggle(const FItemPtr& Item);
 
 	// The rows as shown, groups that are closed without their assets
 	const TArray<FItemPtr>& GetRows() const {
 		return Rows;
 	}
+
 	TSharedRef<SWidget> MakeRowMenu(const FItemPtr& Item);
+
 	// The assets that hold the references and were not read
 	TArray<FName> GetUnread(const TArray<int32>& Indices) const;
+
 	TArray<FName> GetUnread() const;
 
   private:
@@ -78,44 +86,69 @@ class SPjcInspectorList final : public SCompoundWidget
 	int32 HolderOf(const int32 Index) const {
 		return bNeeds ? Context->Node : Links[Index].Other;
 	}
+
 	int32 TargetOf(const int32 Index) const {
 		return bNeeds ? Links[Index].Other : Context->Node;
 	}
+
 	// Cached until something is read
 	const PjcInspectorUi::FWhere& GetWhere(const int32 Index) const;
+
 	bool CanExpand(const int32 Index) const;
+
 	bool IsMatch(const int32 Index) const;
+
 	bool IsPlaceMatch(const FPjcPlace& Place) const;
+
 	FString GetOpenKey(const int32 Index) const;
 
 	void Rebuild();
+
 	void AddAsset(const int32 Index, const FString& Property, const bool bInGroup);
+
 	void AddGroups(const TArray<int32>& Shown);
+
 	void RebuildHeader();
+
 	TSharedRef<SWidget> MakeToolbar();
+
 	void SetAllOpen(const bool bOpen);
+
 	void ShowPlaces(const FItemPtr& Item);
+
 	// Which assets keep the assets of a group used, in a window
 	void ShowKeepers(const FItemPtr& Group) const;
 
 	TArray<float> GetColumns() const;
+
 	TSharedRef<ITableRow> OnGenerateRow(FItemPtr Item, const TSharedRef<STableViewBase>& Table);
+
 	TSharedRef<SWidget> MakeGroupRow(const FItemPtr& Item);
+
 	TSharedRef<SWidget> MakeAssetRow(const FItemPtr& Item);
+
 	TSharedRef<SWidget> MakePlaceRow(const FItemPtr& Item);
+
 	TSharedRef<SWidget> MakeArrow(const FItemPtr& Item);
+
 	void AddWhereMenu(FMenuBuilder& Menu, const FItemPtr& Item);
+
 	TSharedPtr<SWidget> OnContextMenu();
+
 	FReply OnListKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent);
+
 	FItemPtr GetSelected() const;
 
 	TSharedPtr<FPjcInspectorContext> Context;
 	bool bNeeds = false;
+
 	// By class, then by name
 	TArray<FPjcModelLink> Links;
 	int32 NumClasses = 0;
+
 	// How many references of each kind
 	int32 NumKinds[3] = {0, 0, 0};
+
 	// The kind that is listed, INDEX_NONE for all
 	int32 Kind = INDEX_NONE;
 	FString Search;
@@ -123,6 +156,7 @@ class SPjcInspectorList final : public SCompoundWidget
 
 	bool bGrouped = false;
 	bool bPropertyGroups = false;
+
 	// Some places are known
 	bool bAnyRead = false;
 	int32 NumListed = 0;

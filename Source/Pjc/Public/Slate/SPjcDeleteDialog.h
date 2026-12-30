@@ -13,6 +13,7 @@ struct SPjcDeleteDialog
 	// The selection, and the unused assets that go with it because they reference it.
 	// @param Kept what kept some of them in the last delete
 	static FPjcWindowView MakeView(const TArray<FAssetData>& Selected, const TArray<FAssetData>& With, const TMap<FName, FPjcKept>& Kept);
+
 	static bool Confirm(const TArray<FAssetData>& Selected, const TArray<FAssetData>& With, const TMap<FName, FPjcKept>& Kept);
 
 	// Assets that the last delete could not remove
