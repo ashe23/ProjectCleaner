@@ -2991,12 +2991,13 @@ bool FPjcTestKeepNeeded::RunTest(const FString& Parameters) {
 	const FName Needed {*(Root / TEXT("C_Needed"))};
 	const FName Label {*(Root / TEXT("PAL_Folder"))};
 	const FName ReadOnlyUser {*(Root / TEXT("ReadOnly/OL_ReadOnly"))};
+	const FName ReadOnlyMiddle {*(Root / TEXT("ReadOnly/OL_Middle"))};
 	const FName ReadOnlyNeeded {*(Root / TEXT("ReadOnly/C_ReadOnly"))};
 	const FName Late {*(Root / TEXT("C_Late"))};
 	ON_SCOPE_EXIT {
 		FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FileOf(ReadOnlyUser), false);
 		TArray<UObject*> Left;
-		for (const FName Package : {User, Needed, Label, ReadOnlyUser, ReadOnlyNeeded, Late}) {
+		for (const FName Package : {User, Needed, Label, ReadOnlyUser, ReadOnlyMiddle, ReadOnlyNeeded, Late}) {
 			const FString Path = Package.ToString();
 			if (UObject* Object = FindObject<UObject>(nullptr, *(Path + TEXT(".") + FPackageName::GetShortName(Path)))) Left.Add(Object);
 		}
@@ -3018,8 +3019,11 @@ bool FPjcTestKeepNeeded::RunTest(const FString& Parameters) {
 	UPrimaryAssetLabel* UserLabel = CastChecked<UPrimaryAssetLabel>(Create(UPrimaryAssetLabel::StaticClass(), User));
 	UserLabel->ExplicitAssets.Add(TSoftObjectPtr<UObject> {NeededCurve});
 	UObjectLibrary* Library = CastChecked<UObjectLibrary>(Create(UObjectLibrary::StaticClass(), ReadOnlyUser));
-	Library->ObjectBaseClass = UCurveFloat::StaticClass();
-	Library->AddObject(Create(UCurveFloat::StaticClass(), ReadOnlyNeeded));
+	Library->ObjectBaseClass = UObjectLibrary::StaticClass();
+	UObjectLibrary* Middle = CastChecked<UObjectLibrary>(Create(UObjectLibrary::StaticClass(), ReadOnlyMiddle));
+	Middle->ObjectBaseClass = UCurveFloat::StaticClass();
+	Middle->AddObject(Create(UCurveFloat::StaticClass(), ReadOnlyNeeded));
+	Library->AddObject(Middle);
 	const auto SaveAndRead = [this, &FileOf](const TArray<UPackage*>& ToSave) {
 		if (!TestTrue(TEXT("saved"), UEditorLoadingAndSavingUtils::SavePackages(ToSave, false))) return false;
 
@@ -3079,17 +3083,18 @@ bool FPjcTestKeepNeeded::RunTest(const FString& Parameters) {
 
 	// a read-only file, no version control
 	FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FileOf(ReadOnlyUser), true);
-	UPjcSubsystem::DeleteAssets(Find({ReadOnlyUser, ReadOnlyNeeded}), false, false);
+	UPjcSubsystem::DeleteAssets(Find({ReadOnlyUser, ReadOnlyMiddle, ReadOnlyNeeded}), false, false);
 	TestTrue(TEXT("read-only file stays"), Exists(ReadOnlyUser));
-	TestTrue(TEXT("what the read-only file needs stays"), Exists(ReadOnlyNeeded));
+	TestTrue(TEXT("what the read-only file needs stays"), Exists(ReadOnlyMiddle) && Exists(ReadOnlyNeeded));
+	TestEqual(TEXT("the holder is the read-only file"), Kept.FindRef(ReadOnlyNeeded).Holder, ReadOnlyUser.ToString());
 	TestTrue(TEXT("both read-only assets with a reason"), Kept.Contains(ReadOnlyUser) && Kept.Contains(ReadOnlyNeeded));
 	TestEqual(TEXT("the reason names the file"), Kept.FindRef(ReadOnlyUser).GetLogText(), FString {TEXT("file is read-only")});
 	TestEqual(TEXT("force delete deletes none"), UPjcSubsystem::ForceDeleteAssets({ReadOnlyUser, ReadOnlyNeeded}), 0);
 	TestTrue(TEXT("both still on disk"), Exists(ReadOnlyUser) && Exists(ReadOnlyNeeded));
 
 	FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*FileOf(ReadOnlyUser), false);
-	UPjcSubsystem::DeleteAssets(Find({ReadOnlyUser, ReadOnlyNeeded}), false, false);
-	TestFalse(TEXT("writable files go"), Exists(ReadOnlyUser) || Exists(ReadOnlyNeeded));
+	UPjcSubsystem::DeleteAssets(Find({ReadOnlyUser, ReadOnlyMiddle, ReadOnlyNeeded}), false, false);
+	TestFalse(TEXT("writable files go"), Exists(ReadOnlyUser) || Exists(ReadOnlyMiddle) || Exists(ReadOnlyNeeded));
 	return true;
 }
 

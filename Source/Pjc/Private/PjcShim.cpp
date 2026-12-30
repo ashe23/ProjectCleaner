@@ -588,6 +588,12 @@ namespace PjcShim
 		FlushAsyncLoading();
 	}
 
+	void TickAssetCompilation() {
+#if ENGINE_MAJOR_VERSION >= 5
+		FAssetCompilingManager::Get().ProcessAsyncTasks(true);
+#endif
+	}
+
 	TArray<UObject*> GetDeleteBlockers(const TArray<UObject*>& Referencees, const TSet<UObject*>* Ignore) {
 #if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 1
 		return FReferencerFinder::GetAllReferencers(Referencees, Ignore, EReferencerFinderFlags::SkipWeakReferences);

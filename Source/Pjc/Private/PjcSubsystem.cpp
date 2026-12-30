@@ -3153,8 +3153,11 @@ bool UPjcSubsystem::DeleteAssets(
 			for (const FName Dependency : Dependencies) {
 				if (!InSet.Contains(Dependency) || Blocked.Contains(Dependency)) continue;
 
-				const bool bReadOnly = Blocked[Current].IsReadOnly();
-				Blocked.Add(Dependency, FPjcKept {bReadOnly ? EPjcKeptCause::UsedByReadOnly : EPjcKeptCause::UsedByBlocked, Current.ToString()});
+				// the holder is the blocked file itself, not an asset between: that file is the one to act on
+				const FPjcKept User = Blocked[Current];
+				const bool bBetween = User.Cause == EPjcKeptCause::UsedByReadOnly || User.Cause == EPjcKeptCause::UsedByBlocked;
+				const EPjcKeptCause Cause = User.IsReadOnly() ? EPjcKeptCause::UsedByReadOnly : EPjcKeptCause::UsedByBlocked;
+				Blocked.Add(Dependency, FPjcKept {Cause, bBetween ? User.Holder : Current.ToString()});
 				Stack.Add(Dependency);
 			}
 		}
