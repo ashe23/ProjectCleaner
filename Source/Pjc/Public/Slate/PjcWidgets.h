@@ -11,6 +11,7 @@
 
 class FAssetThumbnailPool;
 class FMenuBuilder;
+class FMultiBoxBuilder;
 class SWindow;
 class SWidget;
 struct FAssetData;
@@ -188,5 +189,5 @@ namespace PjcWidgets
 	void AddMenuToggle(FMenuBuilder& Menu, const FString& Label, const FString& ToolTip, const bool* bChecked, TFunction<void()> OnClick);
 
 	// The widget of a menu, with the hand cursor on its entries. The engine gives them none
-	TSharedRef<SWidget> MakeMenu(class FMultiBoxBuilder& Menu);
+	TSharedRef<SWidget> MakeMenu(FMultiBoxBuilder& Menu);
 }	// namespace PjcWidgets
