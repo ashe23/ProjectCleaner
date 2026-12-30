@@ -549,7 +549,7 @@ void SPjcAssetList::Tick(const FGeometry& Geometry, const double Now, const floa
 	// the engine loads previews in the tick of the editor, which stops while a modal window is open. It also finishes loaded
 	// textures there, and a texture that is not finished has a black preview
 	PjcShim::TickAssetCompilation();
-	Pool->Tick(DeltaTime);
+	PjcShim::TickThumbnails(*Pool, DeltaTime);
 }
 
 TSharedRef<SWidget> SPjcAssetList::MakeOpenButton(const FItemPtr& Item) {

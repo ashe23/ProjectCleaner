@@ -12,6 +12,7 @@
 class FTabManager;
 enum class EPjcToolbarLocation : uint8;
 class FMultiBox;
+class FAssetThumbnailPool;
 struct FARFilter;
 struct FAssetBundleEntry;
 enum class EPrimaryAssetCookRule : uint8;
@@ -135,6 +136,10 @@ namespace PjcShim
 
 	// A short part of that work without waiting: while a modal window is open the editor does none of it
 	void TickAssetCompilation();
+
+	// Loads previews, also while the engine pauses them for a smooth UI: a notification that fades in starts such a pause, and
+	// a modal window stops the notification, so the pause lasts as long as the window
+	void TickThumbnails(FAssetThumbnailPool& Pool, const float DeltaTime);
 
 	// Drops transient helpers assets keep for themselves while loaded in the editor (UE5 animation data controller).
 	// Helper references asset internals, so engine treats it as outside reference and refuses deleting the asset.

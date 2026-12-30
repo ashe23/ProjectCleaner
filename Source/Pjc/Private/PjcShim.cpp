@@ -7,6 +7,9 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/ARFilter.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetThumbnail.h"
+#include "Application/ThrottleManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBox.h"
 #include "Engine/AssetManager.h"
@@ -591,6 +594,28 @@ namespace PjcShim
 	void TickAssetCompilation() {
 #if ENGINE_MAJOR_VERSION >= 5
 		FAssetCompilingManager::Get().ProcessAsyncTasks(true);
+#endif
+	}
+
+	void TickThumbnails(FAssetThumbnailPool& Pool, const float DeltaTime) {
+		FSlateThrottleManager& Throttle = FSlateThrottleManager::Get();
+		if (Throttle.IsAllowingExpensiveTasks()) {
+			Pool.Tick(DeltaTime);
+			return;
+		}
+#if ENGINE_MAJOR_VERSION == 5 && ENGINE_MINOR_VERSION >= 1
+		Throttle.DisableThrottle(true);
+		Pool.Tick(DeltaTime);
+		Throttle.DisableThrottle(false);
+#else
+		IConsoleVariable* Allow = IConsoleManager::Get().FindConsoleVariable(TEXT("Slate.bAllowThrottling"));
+		if (!Allow) return;
+
+		const int32 Before = Allow->GetInt();
+		const EConsoleVariableFlags SetBy = static_cast<EConsoleVariableFlags>(Allow->GetFlags() & ECVF_SetByMask);
+		Allow->Set(0, SetBy);
+		Pool.Tick(DeltaTime);
+		Allow->Set(Before, SetBy);
 #endif
 	}
 
