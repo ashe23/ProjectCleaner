@@ -60,5 +60,5 @@ namespace PjcConstants
 	static const FString UrlDocs {TEXT("https://github.com/ashe23/ProjectCleaner/wiki")};
 	static const FString UrlIssueTracker {TEXT("https://github.com/ashe23/ProjectCleaner/issues")};
 	static const FString UrlAuthor {TEXT("https://github.com/ashe23")};
-	static const FString UrlFab {TEXT("https://www.unrealengine.com/marketplace/en-US/product/4d7f5dc837fc4b009bb91e678adf9fd0")};
+	static const FString UrlFab {TEXT("https://www.fab.com/listings/d9892568-d368-4332-bc42-2421d0151949")};
 }	// namespace PjcConstants
