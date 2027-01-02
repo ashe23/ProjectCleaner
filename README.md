@@ -43,7 +43,7 @@ From source: clone this repository into the `Plugins` folder and build your proj
 
 ## Support
 
-Project Cleaner is free and stays free. If it saved you time, you can [buy me a coffee](https://github.com/sponsors/ashe23).
+Project Cleaner is free and stays free. If it saved you time, you can [buy me a coffee](https://github.com/sponsors/ashe23) :)
 
 ## License
 
