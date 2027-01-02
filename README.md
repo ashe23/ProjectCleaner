@@ -41,6 +41,10 @@ From source: clone this repository into the `Plugins` folder and build your proj
 - [Wiki](https://github.com/ashe23/ProjectCleaner/wiki): how to use every part of the plugin
 - [Issues](https://github.com/ashe23/ProjectCleaner/issues): bugs and ideas
 
+## Support
+
+Project Cleaner is free and stays free. If it saved you time, you can [buy me a coffee](https://github.com/sponsors/ashe23).
+
 ## License
 
 [MIT](LICENSE)
